@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Disable the App Sandbox so we can scan ~/Library, /Library, /tmp, etc.
+         A cache cleaner cannot function inside the sandbox. -->
+    <key>com.apple.security.app-sandbox</key>
+    <false/>
+
+    <!-- If you re-enable the sandbox for distribution, the following keys
+         provide minimum required access. -->
+    <key>com.apple.security.files.user-selected.read-write</key>
+    <true/>
+    <key>com.apple.security.files.downloads.read-write</key>
+    <true/>
+    <key>com.apple.security.temporary-exception.files.absolute-path.read-write</key>
+    <array>
+        <string>/Library/Caches/</string>
+        <string>/Library/Logs/</string>
+        <string>/private/tmp/</string>
+        <string>/private/var/tmp/</string>
+    </array>
+    <key>com.apple.security.temporary-exception.files.home-relative-path.read-write</key>
+    <array>
+        <string>/Library/Caches/</string>
+        <string>/Library/Logs/</string>
+        <string>/Library/Saved Application State/</string>
+        <string>/Library/Developer/</string>
+        <string>/Library/Mail/</string>
+        <string>/.Trash/</string>
+    </array>
+</dict>
+</plist>
