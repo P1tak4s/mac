@@ -155,17 +155,37 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
     /// Which scan categories this section actually runs.
     var junkCategories: [JunkCategoryKind] {
         switch self {
-        case .smartCare: return JunkCategoryKind.allCases
-        case .cleanup:   return [.systemJunk, .mail, .trash, .xcode]
-        case .myClutter: return [.largeOld]
-        default:         return []
+        case .smartCare:    return [.systemJunk, .mail, .trash, .xcode, .largeOld]
+        case .cleanup:      return [.systemJunk, .mail, .trash, .xcode]
+        case .myClutter:    return [.largeOld, .largeFolders]
+        case .protection:   return [.launchAgents]
+        case .performance:  return [.loginItems]
+        case .applications: return [.installedApps]
+        case .spaceLens:    return [.largeFolders]
+        case .cloudCleanup: return [.cloudFiles]
+        case .myTools, .myActivity: return []
         }
     }
 
-    var isImplemented: Bool { !junkCategories.isEmpty }
+    var contentMode: SectionContentMode {
+        switch self {
+        case .myTools:    return .tools
+        case .myActivity: return .activity
+        default:          return junkCategories.isEmpty ? .placeholder : .scan
+        }
+    }
+
+    var isImplemented: Bool { contentMode != .placeholder }
 
     /// Lower group in sidebar.
     var isUtility: Bool { self == .myTools || self == .myActivity }
+}
+
+enum SectionContentMode {
+    case scan
+    case tools
+    case activity
+    case placeholder
 }
 
 private func c(_ r: Double, _ g: Double, _ b: Double) -> Color {

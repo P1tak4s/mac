@@ -12,8 +12,10 @@ struct ScanResultCard: View {
             header
             if expanded && !category.items.isEmpty {
                 Divider().overlay(Color.white.opacity(0.08))
-                selectAllRow
-                Divider().overlay(Color.white.opacity(0.08))
+                if !category.kind.isReadOnly {
+                    selectAllRow
+                    Divider().overlay(Color.white.opacity(0.08))
+                }
                 fileList
             }
         }
@@ -92,6 +94,51 @@ struct ScanResultCard: View {
 
             if category.isScanning {
                 ProgressView().controlSize(.small).tint(.white)
+            } else if category.kind.isReadOnly {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("\(category.items.count)")
+                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                        .foregroundStyle(category.kind.tint)
+                    Text(category.items.count == 1 ? "item" : "items")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.5))
+                }
+                .frame(minWidth: 70, alignment: .trailing)
+
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) { expanded.toggle() }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(expanded ? "Hide" : "Review")
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 10, weight: .bold))
+                    }
+                    .font(.system(size: 12, weight: .medium))
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(.white.opacity(0.14))
+                    .foregroundStyle(.white)
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(category.items.isEmpty)
+                .opacity(category.items.isEmpty ? 0.4 : 1)
+
+                if let settingsURL = category.kind.settingsURL {
+                    Button {
+                        NSWorkspace.shared.open(settingsURL)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "gear")
+                            Text("Open Settings")
+                        }
+                        .font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 16).padding(.vertical, 8)
+                        .background(category.kind.tint.opacity(0.85))
+                        .foregroundStyle(.black)
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
             } else {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(category.displaySelectedSize)
@@ -190,7 +237,7 @@ struct ScanResultCard: View {
     private var fileList: some View {
         LazyVStack(spacing: 0) {
             ForEach($category.items) { $item in
-                FileRow(item: $item, tint: category.kind.tint)
+                FileRow(item: $item, tint: category.kind.tint, readOnly: category.kind.isReadOnly)
                 Divider().overlay(Color.white.opacity(0.05))
             }
         }
@@ -227,24 +274,27 @@ struct ScanResultCard: View {
 private struct FileRow: View {
     @Binding var item: JunkItem
     let tint: Color
+    let readOnly: Bool
     @State private var icon: NSImage?
     @State private var hover = false
 
     var body: some View {
         HStack(spacing: 12) {
-            Button { item.selected.toggle() } label: {
-                Image(systemName: item.selected ? "checkmark.square.fill" : "square")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(item.selected ? tint : .white.opacity(0.45))
+            if !readOnly {
+                Button { item.selected.toggle() } label: {
+                    Image(systemName: item.selected ? "checkmark.square.fill" : "square")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(item.selected ? tint : .white.opacity(0.45))
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
 
             iconView.frame(width: 28, height: 28)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.url.lastPathComponent)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(item.selected ? .white : .white.opacity(0.55))
+                    .foregroundStyle((readOnly || item.selected) ? .white : .white.opacity(0.55))
                     .lineLimit(1).truncationMode(.middle)
                 Text(prettyPath)
                     .font(.system(size: 10))
@@ -254,9 +304,11 @@ private struct FileRow: View {
 
             Spacer()
 
-            Text(item.displaySize)
-                .font(.system(size: 12, weight: .medium, design: .monospaced))
-                .foregroundStyle(item.selected ? .white.opacity(0.85) : .white.opacity(0.4))
+            if item.size > 0 {
+                Text(item.displaySize)
+                    .font(.system(size: 12, weight: .medium, design: .monospaced))
+                    .foregroundStyle((readOnly || item.selected) ? .white.opacity(0.85) : .white.opacity(0.4))
+            }
 
             Button {
                 NSWorkspace.shared.activateFileViewerSelecting([item.url])
@@ -272,7 +324,7 @@ private struct FileRow: View {
         .padding(.vertical, 9)
         .background(hover ? Color.white.opacity(0.05) : Color.clear)
         .contentShape(Rectangle())
-        .onTapGesture { item.selected.toggle() }
+        .onTapGesture { if !readOnly { item.selected.toggle() } }
         .onHover { hover = $0 }
         .task(id: item.id) {
             // NSWorkspace.shared.icon is backed by Launch Services and is

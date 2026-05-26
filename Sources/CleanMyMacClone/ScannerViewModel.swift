@@ -118,6 +118,16 @@ final class ScannerViewModel: ObservableObject {
             ])
         case .largeOld:
             return await scanner.findLargeFiles(in: FileManager.default.homeDirectoryForCurrentUser)
+        case .launchAgents:
+            return await scanner.scanLaunchAgents()
+        case .loginItems:
+            return await scanner.scanLoginItems()
+        case .installedApps:
+            return await scanner.scanInstalledApps()
+        case .largeFolders:
+            return await scanner.scanLargeFolders()
+        case .cloudFiles:
+            return await scanner.scanCloudFiles()
         }
     }
 

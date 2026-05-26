@@ -48,13 +48,22 @@ struct ContentView: View {
     @ViewBuilder
     private var sectionContent: some View {
         let section = vm.selectedSection
-        if section.isImplemented && vm.hasResults(for: section) {
+        switch section.contentMode {
+        case .tools:
+            ToolsView(section: section)
+                .id(section)
+                .transition(.opacity)
+        case .activity:
+            ActivityView(section: section)
+                .id(section)
+                .transition(.opacity)
+        case .scan where vm.hasResults(for: section):
             ScanResultsView(vm: vm, section: section, onRescan: {
                 Task { await vm.startScan(for: section) }
             })
-            .id(section) // crossfade on switch
+            .id(section)
             .transition(.opacity)
-        } else {
+        default:
             SectionHeroView(
                 section: section,
                 isScanning: vm.isScanning,

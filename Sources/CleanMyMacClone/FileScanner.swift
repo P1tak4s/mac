@@ -108,6 +108,143 @@ actor FileScanner {
         return Array(items.sorted { $0.size > $1.size }.prefix(limit))
     }
 
+    // MARK: Protection — launch agents / daemons
+
+    func scanLaunchAgents() -> [JunkItem] {
+        let home = fileManager.homeDirectoryForCurrentUser.path
+        let paths = [
+            "\(home)/Library/LaunchAgents",
+            "/Library/LaunchAgents",
+            "/Library/LaunchDaemons"
+        ]
+        var items: [JunkItem] = []
+        for path in paths {
+            guard let entries = try? fileManager.contentsOfDirectory(atPath: path) else { continue }
+            for entry in entries where entry.hasSuffix(".plist") {
+                let url = URL(fileURLWithPath: "\(path)/\(entry)")
+                let size = directorySize(at: url)
+                items.append(JunkItem(url: url, size: max(size, 1), selected: false))
+            }
+        }
+        return items.sorted { $0.url.lastPathComponent.lowercased() < $1.url.lastPathComponent.lowercased() }
+    }
+
+    // MARK: Performance — login items (read-only)
+
+    func scanLoginItems() -> [JunkItem] {
+        let script = """
+        tell application "System Events"
+            try
+                set out to {}
+                repeat with li in (every login item)
+                    try
+                        set end of out to path of li
+                    end try
+                end repeat
+                set AppleScript's text item delimiters to "\n"
+                return out as text
+            on error
+                return ""
+            end try
+        end tell
+        """
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        proc.arguments = ["-e", script]
+        let outPipe = Pipe()
+        proc.standardOutput = outPipe
+        proc.standardError = Pipe()
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+        } catch {
+            return []
+        }
+        let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+        let raw = String(data: data, encoding: .utf8) ?? ""
+        let paths = raw
+            .split(whereSeparator: { $0 == "\n" || $0 == "\r" })
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        return paths.map { p in
+            let url = URL(fileURLWithPath: p)
+            return JunkItem(url: url, size: 0, selected: false)
+        }
+    }
+
+    // MARK: Applications
+
+    func scanInstalledApps() -> [JunkItem] {
+        let home = fileManager.homeDirectoryForCurrentUser.path
+        let roots = ["/Applications", "\(home)/Applications"]
+        var items: [JunkItem] = []
+        for root in roots {
+            guard let entries = try? fileManager.contentsOfDirectory(atPath: root) else { continue }
+            for entry in entries where entry.hasSuffix(".app") {
+                let url = URL(fileURLWithPath: "\(root)/\(entry)")
+                let size = directorySize(at: url)
+                if size > 0 {
+                    items.append(JunkItem(url: url, size: size, selected: false))
+                }
+            }
+        }
+        return items.sorted { $0.size > $1.size }
+    }
+
+    // MARK: Space Lens — largest folders
+
+    func scanLargeFolders(minSize: Int64 = 50 * 1024 * 1024, limit: Int = 60) -> [JunkItem] {
+        let home = fileManager.homeDirectoryForCurrentUser.path
+        let parents = ["Documents", "Downloads", "Movies", "Music", "Pictures",
+                       "Desktop", "Library", "Developer", "Public"]
+        var items: [JunkItem] = []
+        for parent in parents {
+            let parentPath = "\(home)/\(parent)"
+            guard fileManager.fileExists(atPath: parentPath),
+                  let entries = try? fileManager.contentsOfDirectory(atPath: parentPath) else { continue }
+            for entry in entries where !entry.hasPrefix(".") {
+                let url = URL(fileURLWithPath: "\(parentPath)/\(entry)")
+                let size = directorySize(at: url)
+                if size >= minSize {
+                    items.append(JunkItem(url: url, size: size, selected: false))
+                }
+            }
+        }
+        return Array(items.sorted { $0.size > $1.size }.prefix(limit))
+    }
+
+    // MARK: Cloud Cleanup
+
+    func scanCloudFiles(minSize: Int64 = 10 * 1024 * 1024, limit: Int = 80) -> [JunkItem] {
+        let home = fileManager.homeDirectoryForCurrentUser.path
+        let roots = [
+            "\(home)/Library/Mobile Documents/com~apple~CloudDocs",
+            "\(home)/Library/CloudStorage"
+        ]
+        var items: [JunkItem] = []
+        for root in roots where fileManager.fileExists(atPath: root) {
+            let url = URL(fileURLWithPath: root)
+            let chunk = findLargeFiles(in: url, minSize: minSize, limit: limit)
+            items.append(contentsOf: chunk.map { JunkItem(url: $0.url, size: $0.size, selected: false) })
+        }
+        return Array(items.sorted { $0.size > $1.size }.prefix(limit))
+    }
+
+    // MARK: Trash — direct empty (used by My Tools)
+
+    @discardableResult
+    func emptyHomeTrash() -> Int {
+        let home = fileManager.homeDirectoryForCurrentUser.path
+        let trash = "\(home)/.Trash"
+        guard let entries = try? fileManager.contentsOfDirectory(atPath: trash) else { return 0 }
+        var removed = 0
+        for entry in entries {
+            let url = URL(fileURLWithPath: "\(trash)/\(entry)")
+            if (try? fileManager.removeItem(at: url)) != nil { removed += 1 }
+        }
+        return removed
+    }
+
     // MARK: Glob expansion
 
     private func expandGlob(_ pattern: String) -> [URL] {
