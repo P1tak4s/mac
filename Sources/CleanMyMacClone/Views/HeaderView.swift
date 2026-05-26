@@ -22,7 +22,7 @@ struct HeaderView: View {
                     Text("Start Over")
                 }
                 .font(.system(size: 13, weight: .medium))
-                .padding(.horizontal, 16).padding(.vertical, 9)
+                .padding(.horizontal, 18).padding(.vertical, 9)
                 .background(.white.opacity(0.14))
                 .foregroundStyle(.white)
                 .clipShape(Capsule())
@@ -30,28 +30,6 @@ struct HeaderView: View {
             .buttonStyle(.plain)
             .disabled(vm.isScanning)
             .opacity(vm.isScanning ? 0.5 : 1)
-
-            Button {
-                // Placeholder for purchase flow
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "lock.open.fill")
-                        .font(.system(size: 11, weight: .bold))
-                    Text("Unlock Full Version")
-                }
-                .font(.system(size: 13, weight: .semibold))
-                .padding(.horizontal, 18).padding(.vertical, 9)
-                .background(
-                    LinearGradient(
-                        colors: [Color(red: 1, green: 0.88, blue: 0.25), Color(red: 1, green: 0.72, blue: 0.10)],
-                        startPoint: .top, endPoint: .bottom
-                    )
-                )
-                .foregroundStyle(.black)
-                .clipShape(Capsule())
-                .shadow(color: .yellow.opacity(0.3), radius: 10, y: 2)
-            }
-            .buttonStyle(.plain)
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 22)
