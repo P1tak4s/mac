@@ -3,117 +3,96 @@ import SwiftUI
 struct SidebarView: View {
     @ObservedObject var vm: ScannerViewModel
 
+    private var primarySections: [AppSection] {
+        AppSection.allCases.filter { !$0.isUtility }
+    }
+    private var utilitySections: [AppSection] {
+        AppSection.allCases.filter { $0.isUtility }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 0) {
             brand
-                .padding(.horizontal, 20)
-                .padding(.top, 26)
-                .padding(.bottom, 24)
+                .padding(.horizontal, 18)
+                .padding(.top, 56) // clear of traffic lights
+                .padding(.bottom, 18)
 
-            Text("Smart Scan")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.45))
-                .textCase(.uppercase)
-                .padding(.horizontal, 22)
-                .padding(.bottom, 6)
-
-            ForEach(JunkCategoryKind.allCases) { kind in
-                SidebarItem(
-                    kind: kind,
-                    category: vm.categories.first(where: { $0.kind == kind }),
-                    selected: vm.selectedCategory == kind,
-                    isActive: vm.currentlyScanning == kind
-                ) {
-                    vm.selectedCategory = kind
+            VStack(spacing: 3) {
+                ForEach(primarySections) { section in
+                    SidebarItem(section: section,
+                                isSelected: vm.selectedSection == section,
+                                badge: badge(for: section)) {
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            vm.selectedSection = section
+                        }
+                    }
                 }
             }
+            .padding(.horizontal, 10)
 
-            Spacer()
+            Spacer(minLength: 12)
 
-            totalCard
-                .padding(.horizontal, 14)
-                .padding(.bottom, 18)
+            VStack(spacing: 3) {
+                ForEach(utilitySections) { section in
+                    SidebarItem(section: section,
+                                isSelected: vm.selectedSection == section,
+                                badge: nil) {
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            vm.selectedSection = section
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.bottom, 18)
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(
-            LinearGradient(
-                colors: [Color.black.opacity(0.45), Color.black.opacity(0.25)],
-                startPoint: .top, endPoint: .bottom
-            )
-        )
+        .background(.black.opacity(0.30))
         .overlay(alignment: .trailing) {
-            Rectangle()
-                .fill(Color.white.opacity(0.06))
-                .frame(width: 1)
+            Rectangle().fill(Color.white.opacity(0.06)).frame(width: 1)
         }
     }
 
+    private func badge(for section: AppSection) -> String? {
+        guard section.isImplemented, vm.hasResults(for: section) else { return nil }
+        let size = vm.displayTotalSelected(for: section)
+        let bytes = vm.totalSelectedBytes(for: section)
+        return bytes > 0 ? size : nil
+    }
+
     private var brand: some View {
-        HStack(spacing: 11) {
+        HStack(spacing: 10) {
             ZStack {
-                RoundedRectangle(cornerRadius: 9)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(
                         LinearGradient(
-                            colors: [Color(red: 0.45, green: 0.95, blue: 0.55), Color(red: 0.20, green: 0.65, blue: 0.30)],
+                            colors: [Color(red: 0.55, green: 0.95, blue: 0.55),
+                                     Color(red: 0.20, green: 0.65, blue: 0.30)],
                             startPoint: .top, endPoint: .bottom
                         )
                     )
                 Image(systemName: "sparkles")
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(.black.opacity(0.85))
             }
-            .frame(width: 32, height: 32)
-            .shadow(color: .green.opacity(0.35), radius: 8, y: 2)
+            .frame(width: 26, height: 26)
 
             VStack(alignment: .leading, spacing: 0) {
                 Text("CleanMyMac")
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(.white)
                 Text("Clone")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.45))
-            }
-        }
-    }
-
-    private var totalCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Selected to clean")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.55))
-                .textCase(.uppercase)
-            Text(vm.displayTotalSelected)
-                .font(.system(size: 26, weight: .bold, design: .rounded))
-                .foregroundStyle(.yellow)
-                .contentTransition(.numericText())
-            if vm.isScanning {
-                ProgressView(value: vm.scanProgress)
-                    .tint(.yellow)
-                    .padding(.top, 4)
-            } else if vm.hasAnyResults {
-                Text("of \(vm.displayTotalToFree) found")
-                    .font(.system(size: 10))
+                    .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.white.opacity(0.5))
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 14)
-                .fill(Color.white.opacity(0.06))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.white.opacity(0.1), lineWidth: 1)
-        )
     }
 }
 
 private struct SidebarItem: View {
-    let kind: JunkCategoryKind
-    let category: JunkCategory?
-    let selected: Bool
-    let isActive: Bool
+    let section: AppSection
+    let isSelected: Bool
+    let badge: String?
     let action: () -> Void
     @State private var hover = false
 
@@ -121,47 +100,53 @@ private struct SidebarItem: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 7)
-                        .fill(kind.tint.opacity(0.22))
-                    Image(systemName: kind.symbolName)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(kind.tint)
-                }
-                .frame(width: 26, height: 26)
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(kind.rawValue)
-                        .font(.system(size: 13, weight: .semibold))
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [section.accent.opacity(0.95),
+                                         section.accent.opacity(0.55)],
+                                startPoint: .top, endPoint: .bottom
+                            )
+                        )
+                    Image(systemName: section.sidebarIcon)
+                        .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(.white)
-                    if let category, category.scanComplete, category.selectedSize > 0 {
-                        Text("\(category.displaySelectedSize) selected")
-                            .font(.system(size: 10))
-                            .foregroundStyle(kind.tint.opacity(0.95))
-                    } else if let category, category.scanComplete, category.items.isEmpty {
-                        Text("Nothing to clean")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.white.opacity(0.35))
-                    }
                 }
+                .frame(width: 22, height: 22)
+                .shadow(color: section.accent.opacity(0.4), radius: 4, y: 1)
+
+                Text(section.rawValue)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+
                 Spacer()
-                if isActive {
-                    ProgressView().controlSize(.small).tint(.white)
+
+                if let badge {
+                    Text(badge)
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(section.accent.opacity(0.25))
+                        .foregroundStyle(section.accent)
+                        .clipShape(Capsule())
+                }
+                if section.isUtility {
+                    Circle().fill(section.accent).frame(width: 5, height: 5)
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.vertical, 9)
             .background(
-                RoundedRectangle(cornerRadius: 10)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(
-                        selected ? Color.white.opacity(0.14)
-                        : hover ? Color.white.opacity(0.06)
-                        : Color.clear
+                        isSelected
+                        ? Color.white.opacity(0.13)
+                        : (hover ? Color.white.opacity(0.06) : Color.clear)
                     )
             )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 1)
         .onHover { hover = $0 }
     }
 }

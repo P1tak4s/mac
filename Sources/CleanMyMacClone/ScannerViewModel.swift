@@ -7,56 +7,82 @@ final class ScannerViewModel: ObservableObject {
     @Published var isScanning = false
     @Published var currentlyScanning: JunkCategoryKind? = nil
     @Published var scanProgress: Double = 0
-    @Published var selectedCategory: JunkCategoryKind? = nil
+    @Published var selectedSection: AppSection = .smartCare
 
     init() {
         self.categories = JunkCategoryKind.allCases.map { JunkCategory(kind: $0) }
     }
 
-    var totalToFree: Int64 {
-        categories.reduce(0) { $0 + $1.totalSize }
+    // MARK: Section helpers
+
+    func categories(in section: AppSection) -> [JunkCategory] {
+        section.junkCategories.compactMap { kind in
+            categories.first { $0.kind == kind }
+        }
     }
 
-    var displayTotalToFree: String {
-        ByteCountFormatter.string(fromByteCount: totalToFree, countStyle: .file)
+    func bindingCategories(in section: AppSection) -> [Binding<JunkCategory>] {
+        section.junkCategories.compactMap { kind in
+            guard let idx = categories.firstIndex(where: { $0.kind == kind }) else { return nil }
+            return Binding(
+                get: { self.categories[idx] },
+                set: { self.categories[idx] = $0 }
+            )
+        }
     }
 
-    var totalSelected: Int64 {
-        categories.reduce(0) { $0 + $1.selectedSize }
+    func hasResults(for section: AppSection) -> Bool {
+        let cats = categories(in: section)
+        return !cats.isEmpty && cats.allSatisfy { $0.scanComplete }
     }
 
-    var displayTotalSelected: String {
-        ByteCountFormatter.string(fromByteCount: totalSelected, countStyle: .file)
+    func totalSelectedBytes(for section: AppSection) -> Int64 {
+        categories(in: section).reduce(0) { $0 + $1.selectedSize }
     }
 
-    var hasAnyResults: Bool {
-        categories.contains { !$0.items.isEmpty }
+    func displayTotalSelected(for section: AppSection) -> String {
+        ByteCountFormatter.string(fromByteCount: totalSelectedBytes(for: section), countStyle: .file)
     }
 
-    // MARK: Scan
+    func totalFoundBytes(for section: AppSection) -> Int64 {
+        categories(in: section).reduce(0) { $0 + $1.totalSize }
+    }
 
-    func startScan() async {
-        guard !isScanning else { return }
+    func displayTotalFound(for section: AppSection) -> String {
+        ByteCountFormatter.string(fromByteCount: totalFoundBytes(for: section), countStyle: .file)
+    }
+
+    var displayTotalSelectedGlobal: String {
+        let total = categories.reduce(0) { $0 + $1.selectedSize }
+        return ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
+    }
+
+    // MARK: Scanning
+
+    func startScan(for section: AppSection) async {
+        let kinds = section.junkCategories
+        guard !kinds.isEmpty, !isScanning else { return }
         isScanning = true
         scanProgress = 0
-        for i in categories.indices {
+
+        for i in categories.indices where kinds.contains(categories[i].kind) {
             categories[i].items = []
             categories[i].isScanning = false
             categories[i].scanComplete = false
         }
 
         let scanner = FileScanner.shared
-        let total = Double(categories.count)
+        let indices = categories.indices.filter { kinds.contains(categories[$0].kind) }
+        let total = Double(indices.count)
 
-        for i in categories.indices {
+        for (n, i) in indices.enumerated() {
             currentlyScanning = categories[i].kind
             categories[i].isScanning = true
-            let kind = categories[i].kind
-            let items = await scan(kind: kind, scanner: scanner)
+            let items = await scan(kind: categories[i].kind, scanner: scanner)
             categories[i].items = items
             categories[i].isScanning = false
             categories[i].scanComplete = true
-            scanProgress = Double(i + 1) / total
+            scanProgress = Double(n + 1) / total
         }
 
         currentlyScanning = nil
@@ -97,10 +123,10 @@ final class ScannerViewModel: ObservableObject {
 
     // MARK: Reset / cleaning
 
-    func reset() {
-        categories = JunkCategoryKind.allCases.map { JunkCategory(kind: $0) }
-        scanProgress = 0
-        currentlyScanning = nil
+    func reset(section: AppSection) {
+        for i in categories.indices where section.junkCategories.contains(categories[i].kind) {
+            categories[i] = JunkCategory(kind: categories[i].kind)
+        }
     }
 
     func clean(category kind: JunkCategoryKind) async {
@@ -118,9 +144,12 @@ final class ScannerViewModel: ObservableObject {
         categories[idx].isScanning = false
     }
 
-    func cleanAllSelected() async {
-        for cat in categories where cat.selectedCount > 0 {
-            await clean(category: cat.kind)
+    func cleanAllSelected(in section: AppSection) async {
+        for kind in section.junkCategories {
+            guard let cat = categories.first(where: { $0.kind == kind }) else { continue }
+            if cat.selectedCount > 0 {
+                await clean(category: kind)
+            }
         }
     }
 
@@ -131,11 +160,5 @@ final class ScannerViewModel: ObservableObject {
         for i in categories[idx].items.indices {
             categories[idx].items[i].selected = selected
         }
-    }
-
-    func toggleSelection(of itemId: UUID, in kind: JunkCategoryKind) {
-        guard let cIdx = categories.firstIndex(where: { $0.kind == kind }),
-              let iIdx = categories[cIdx].items.firstIndex(where: { $0.id == itemId }) else { return }
-        categories[cIdx].items[iIdx].selected.toggle()
     }
 }
