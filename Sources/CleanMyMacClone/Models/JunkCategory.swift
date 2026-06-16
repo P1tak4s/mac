@@ -2,62 +2,117 @@ import Foundation
 import SwiftUI
 
 enum JunkCategoryKind: String, CaseIterable, Identifiable, Hashable {
-    case systemJunk    = "System Junk"
-    case trash         = "Trash Bins"
+    case systemJunk    = "System Cache"
+    case userCache     = "User Cache"
+    case browserCache  = "Browser Cache"
+    case logs          = "Logs"
+    case tempFiles     = "Temporary Files"
+    case downloads     = "Downloads"
+    case trash         = "Trash"
     case xcode         = "Xcode Junk"
-    case mail          = "Mail Attachments"
     case largeOld      = "Large & Old Files"
+    case installers    = "Installers & Archives"
+    case iosBackups    = "iOS Backups"
     case launchAgents  = "Launch Agents"
     case loginItems    = "Login Items"
-    case installedApps = "Installed Apps"
+    case installedApps = "Applications"
+    case unusedApps    = "Unused Apps"
     case largeFolders  = "Largest Folders"
     case cloudFiles    = "Cloud Storage"
+    case developerJunk = "Developer Caches"
+    case nodeModules   = "node_modules"
+    case simulatorRuntimes = "Simulator Runtimes"
 
     var id: String { rawValue }
 
     var symbolName: String {
         switch self {
         case .systemJunk:    return "gearshape.2.fill"
+        case .userCache:     return "person.crop.circle.badge.xmark"
+        case .browserCache:  return "globe"
+        case .logs:          return "doc.text.magnifyingglass"
+        case .tempFiles:     return "clock.arrow.circlepath"
+        case .downloads:     return "arrow.down.circle.fill"
         case .trash:         return "trash.fill"
         case .xcode:         return "hammer.fill"
-        case .mail:          return "envelope.fill"
         case .largeOld:      return "doc.zipper"
+        case .installers:    return "shippingbox.fill"
+        case .iosBackups:    return "iphone.gen2"
         case .launchAgents:  return "bolt.shield.fill"
         case .loginItems:    return "power.circle.fill"
         case .installedApps: return "app.badge.fill"
+        case .unusedApps:    return "clock.badge.xmark.fill"
         case .largeFolders:  return "folder.fill"
         case .cloudFiles:    return "icloud.fill"
+        case .developerJunk: return "shippingbox.fill"
+        case .nodeModules:   return "folder.badge.minus"
+        case .simulatorRuntimes: return "iphone"
         }
     }
 
     var subtitle: String {
         switch self {
-        case .systemJunk:    return "Caches, logs and temporary files"
+        case .systemJunk:    return "Shared system caches in /Library"
+        case .userCache:     return "Per-app caches in your user Library (rebuilt on demand)"
+        case .browserCache:  return "Web caches only — never cookies, logins, history or bookmarks"
+        case .logs:          return "System and application log files"
+        case .tempFiles:     return "Temporary files in /private/tmp"
+        case .downloads:     return "Large or old files sitting in your Downloads"
         case .trash:         return "User and volume trash bins"
         case .xcode:         return "DerivedData, archives, device support"
-        case .mail:          return "Downloaded Mail attachments"
-        case .largeOld:      return "Files larger than 100 MB in your home"
+        case .largeOld:      return "Files over 100 MB not opened in a long time"
+        case .installers:    return "Downloaded .dmg, .pkg, .zip and other installers/archives"
+        case .iosBackups:    return "Local iPhone / iPad backups — review carefully before removing"
         case .launchAgents:  return "User and system launch agents/daemons"
         case .loginItems:    return "Apps that launch on login (read-only — manage in Settings)"
-        case .installedApps: return "Move .app bundles to Trash to uninstall them"
+        case .installedApps: return "Uninstall apps and remove their leftover files"
+        case .unusedApps:    return "Apps you haven't opened in 90+ days"
         case .largeFolders:  return "Largest folders inside your home directory"
         case .cloudFiles:    return "Large local files in iCloud Drive and cloud-synced folders"
+        case .developerJunk: return "Package-manager & build caches — npm, uv, pip, cargo, Gradle, CocoaPods, Go"
+        case .nodeModules:   return "Dependency folders in your projects — reinstall any time"
+        case .simulatorRuntimes: return "Downloaded iOS/watchOS Simulator runtimes — re-downloadable in Xcode"
+        }
+    }
+
+    /// Default cleaning posture. `.safe` categories are pre-selected; `.review`
+    /// categories require the user to tick each item. The per-item level can still
+    /// be upgraded to `.review` by `SafetyRules` when a path is protected.
+    var safety: SafetyLevel {
+        switch self {
+        case .systemJunk, .userCache, .browserCache, .logs, .tempFiles, .trash, .xcode, .developerJunk:
+            return .safe
+        case .downloads, .largeOld, .installers, .iosBackups, .launchAgents, .loginItems,
+             .installedApps, .unusedApps, .largeFolders, .cloudFiles,
+             .nodeModules, .simulatorRuntimes:
+            return .review
         }
     }
 
     /// Accent color used for the sidebar dot and the card highlight.
     var tint: Color {
         switch self {
-        case .systemJunk:    return Color(red: 0.40, green: 0.90, blue: 0.55)
-        case .trash:         return Color(red: 0.98, green: 0.55, blue: 0.30)
-        case .xcode:         return Color(red: 0.45, green: 0.72, blue: 1.00)
-        case .mail:          return Color(red: 0.98, green: 0.78, blue: 0.32)
-        case .largeOld:      return Color(red: 0.78, green: 0.50, blue: 0.98)
-        case .launchAgents:  return Color(red: 0.96, green: 0.42, blue: 0.65)
-        case .loginItems:    return Color(red: 1.00, green: 0.62, blue: 0.30)
-        case .installedApps: return Color(red: 0.42, green: 0.62, blue: 1.00)
-        case .largeFolders:  return Color(red: 0.62, green: 0.45, blue: 0.98)
-        case .cloudFiles:    return Color(red: 0.42, green: 0.78, blue: 0.95)
+        // Vibrant, distinct per-category tints (the warmer colorful palette).
+        case .systemJunk:        return Color(red: 0.40, green: 0.90, blue: 0.55)
+        case .userCache:         return Color(red: 0.36, green: 0.84, blue: 0.70)
+        case .browserCache:      return Color(red: 0.36, green: 0.74, blue: 0.98)
+        case .logs:              return Color(red: 0.42, green: 0.78, blue: 0.95)
+        case .tempFiles:         return Color(red: 0.55, green: 0.62, blue: 0.98)
+        case .downloads:         return Color(red: 0.74, green: 0.40, blue: 0.97)
+        case .trash:             return Color(red: 0.98, green: 0.55, blue: 0.30)
+        case .xcode:             return Color(red: 0.45, green: 0.72, blue: 1.00)
+        case .developerJunk:     return Color(red: 0.20, green: 0.80, blue: 0.74)
+        case .largeOld:          return Color(red: 0.78, green: 0.50, blue: 0.98)
+        case .installers:        return Color(red: 0.95, green: 0.62, blue: 0.42)
+        case .iosBackups:        return Color(red: 0.55, green: 0.62, blue: 0.98)
+        case .launchAgents:      return Color(red: 0.96, green: 0.42, blue: 0.65)
+        case .loginItems:        return Color(red: 1.00, green: 0.62, blue: 0.30)
+        case .installedApps:     return Color(red: 0.42, green: 0.62, blue: 1.00)
+        case .unusedApps:        return Color(red: 0.98, green: 0.70, blue: 0.36)
+        case .largeFolders:      return Color(red: 0.62, green: 0.45, blue: 0.98)
+        case .cloudFiles:        return Color(red: 0.42, green: 0.78, blue: 0.95)
+        case .nodeModules:       return Color(red: 0.55, green: 0.78, blue: 0.35)
+        case .simulatorRuntimes: return Color(red: 0.30, green: 0.70, blue: 0.95)
         }
     }
 
@@ -65,8 +120,15 @@ enum JunkCategoryKind: String, CaseIterable, Identifiable, Hashable {
     /// `FileManager.trashItem` for safety.
     var permanentDelete: Bool { self == .trash }
 
+    /// Deleted via `xcrun simctl runtime delete <id>` instead of the
+    /// filesystem (runtimes live in root-owned /Library).
+    var usesSimctl: Bool { self == .simulatorRuntimes }
+
     /// Read-only: list the items, no Clean button (manage via System Settings).
     var isReadOnly: Bool { self == .loginItems }
+
+    /// Apps that can be uninstalled together with their leftover files.
+    var supportsUninstall: Bool { self == .installedApps || self == .unusedApps }
 
     /// Path Apple's "open" handler uses to launch a Settings pane (only set
     /// for read-only kinds where the user is expected to manage elsewhere).
@@ -85,6 +147,20 @@ struct JunkItem: Identifiable, Hashable {
     let url: URL
     let size: Int64
     var selected: Bool = true
+    /// Optional secondary line shown in the file row (e.g. "last opened 3 months ago").
+    /// When nil the row falls back to showing the parent path.
+    var detail: String? = nil
+    /// CoreSimulator runtime identifier — set only for `.simulatorRuntimes` items.
+    var simctlID: String? = nil
+    /// Bundle identifier for `.app` items — drives leftover discovery in the uninstaller.
+    var bundleID: String? = nil
+    /// Last-opened date (large files, apps) — used for "old" filtering and sorting.
+    var lastUsed: Date? = nil
+    /// Content classification for the Large & Old Files finder.
+    var fileKind: FileKind? = nil
+    /// Effective per-item safety level (a safe-category item inside protected user
+    /// data is shown as `.review`).
+    var safety: SafetyLevel = .safe
 
     var displaySize: String {
         ByteCountFormatter.string(fromByteCount: size, countStyle: .file)

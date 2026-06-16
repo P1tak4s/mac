@@ -4,10 +4,12 @@
 
 set -euo pipefail
 
+# APP_NAME = internal SPM target / binary name (must match Package.swift) — keep as-is.
+# DISPLAY_NAME = user-facing macOS name: drives CFBundleName/DisplayName AND the .app filename.
 APP_NAME="CleanMyMacClone"
-DISPLAY_NAME="CleanMyMac Clone"
+DISPLAY_NAME="Mac CleanUP"
 BUNDLE_ID="local.cleanmymacclone"
-VERSION="1.0"
+VERSION="2.0"
 
 cd "$(dirname "$0")"
 
@@ -47,7 +49,9 @@ if [[ ! -x "$EXEC_SRC" ]]; then
 fi
 
 # ── assemble .app bundle ─────────────────────────────────────────────────────
-APP="$APP_NAME.app"
+# Bundle is named after DISPLAY_NAME (what Finder/Dock show); the executable
+# inside Contents/MacOS keeps APP_NAME (matches CFBundleExecutable + the SPM binary).
+APP="$DISPLAY_NAME.app"
 echo "→ Wrapping into $APP …"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"

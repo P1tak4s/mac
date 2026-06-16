@@ -5,10 +5,11 @@ struct CleanMyMacCloneApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .frame(minWidth: 1100, minHeight: 720)
-                .preferredColorScheme(.dark)
+                .frame(minWidth: 1080, idealWidth: 1280, maxWidth: .infinity,
+                       minHeight: 680, idealHeight: 820, maxHeight: .infinity)
         }
         .windowStyle(.hiddenTitleBar)
-        .windowResizability(.contentMinSize)
+        .windowResizability(.contentSize)
+        .defaultSize(width: 1280, height: 820)
     }
 }
