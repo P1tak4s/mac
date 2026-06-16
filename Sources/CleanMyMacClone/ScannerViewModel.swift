@@ -25,6 +25,11 @@ final class ScannerViewModel: ObservableObject {
     /// Whether Full Disk Access appears to be granted (drives the onboarding banner).
     @Published var hasFullDiskAccess: Bool = PermissionsHelper.hasFullDiskAccess()
 
+    // Protection / threat scan
+    @Published var threats: [Threat] = []
+    @Published var isScanningThreats = false
+    @Published var threatScanComplete = false
+
     init() {
         self.categories = JunkCategoryKind.allCases.map { JunkCategory(kind: $0) }
     }
@@ -268,6 +273,48 @@ final class ScannerViewModel: ObservableObject {
         guard result.removedCount > 0 || !result.skipped.isEmpty else { return }
         lastOutcome = CleanOutcome(result: result, diskBefore: before, diskAfter: after, title: title)
         showCleanSummary = show
+    }
+
+    // MARK: Protection / threat scan
+
+    func scanThreats() async {
+        guard !isScanningThreats else { return }
+        isScanningThreats = true
+        threatScanComplete = false
+        hasFullDiskAccess = PermissionsHelper.hasFullDiskAccess()
+        threats = await ThreatScanner.shared.scan()
+        isScanningThreats = false
+        threatScanComplete = true
+    }
+
+    func setThreatSelection(_ id: Threat.ID, to selected: Bool) {
+        guard let idx = threats.firstIndex(where: { $0.id == id }) else { return }
+        threats[idx].selected = selected
+    }
+
+    var selectedThreats: [Threat] { threats.filter { $0.selected && $0.removable } }
+    var threatCount: Int { threats.count }
+    var selectedThreatSize: Int64 { selectedThreats.reduce(0) { $0 + $1.size } }
+    var displaySelectedThreatSize: String {
+        ByteCountFormatter.string(fromByteCount: selectedThreatSize, countStyle: .file)
+    }
+
+    func severityCount(_ severity: ThreatSeverity) -> Int {
+        threats.filter { $0.severity == severity }.count
+    }
+
+    /// Quarantine the selected, removable threats to the Trash, then rescan.
+    func removeSelectedThreats() async {
+        let items = selectedThreats.compactMap { t -> JunkItem? in
+            guard let url = t.url else { return nil }
+            return JunkItem(url: url, size: t.size)
+        }
+        guard !items.isEmpty else { return }
+        let before = DiskInfo.current()
+        let result = await Cleaner.shared.trash(items)
+        let after = DiskInfo.current()
+        await scanThreats()
+        presentOutcome(result, before: before, after: after, title: "Threat removal")
     }
 
     // MARK: Selection helpers

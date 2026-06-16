@@ -73,6 +73,10 @@ struct ContentView: View {
             ActivityView(section: section)
                 .id(section)
                 .transition(.opacity)
+        case .protection:
+            ProtectionView(vm: vm, section: section)
+                .id(section)
+                .transition(.opacity)
         case .scan where vm.hasResults(for: section):
             ScanResultsView(vm: vm, section: section,
                             onRescan: { Task { await vm.startScan(for: section) } },

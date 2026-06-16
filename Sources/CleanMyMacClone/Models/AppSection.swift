@@ -160,7 +160,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .smartCare:    return [.systemJunk, .userCache, .browserCache, .developerJunk, .xcode, .trash]
         case .cleanup:      return [.systemJunk, .userCache, .browserCache, .developerJunk, .xcode, .simulatorRuntimes, .trash]
         case .myClutter:    return [.largeOld, .installers, .iosBackups, .nodeModules, .largeFolders]
-        case .protection:   return [.launchAgents]
+        case .protection:   return []   // handled by the dedicated threat scan (ProtectionView)
         case .performance:  return [.loginItems]
         case .applications: return [.installedApps, .unusedApps]
         case .spaceLens:    return [.largeFolders]
@@ -173,6 +173,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .myTools:    return .tools
         case .myActivity: return .activity
+        case .protection: return .protection
         default:          return junkCategories.isEmpty ? .placeholder : .scan
         }
     }
@@ -187,6 +188,7 @@ enum SectionContentMode {
     case scan
     case tools
     case activity
+    case protection
     case placeholder
 }
 
