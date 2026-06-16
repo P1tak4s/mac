@@ -34,6 +34,7 @@ struct AppLeftover: Identifiable, Hashable {
     let size: Int64
     let group: Group
     var selected: Bool = true
+    var hidden: Bool { url.lastPathComponent.hasPrefix(".") }
 
     var displaySize: String { ByteCountFormatter.string(fromByteCount: size, countStyle: .file) }
 }
@@ -48,7 +49,6 @@ struct UninstallPlan {
     var totalSize: Int64 { selectedLeftovers.reduce(0) { $0 + $1.size } }
     var displayTotalSize: String { ByteCountFormatter.string(fromByteCount: totalSize, countStyle: .file) }
 
-    /// Leftovers grouped for display, in a stable, meaningful order.
     var grouped: [(group: AppLeftover.Group, items: [AppLeftover])] {
         AppLeftover.Group.allCases.compactMap { g in
             let items = leftovers.filter { $0.group == g }
@@ -59,60 +59,71 @@ struct UninstallPlan {
 
 // MARK: - AppUninstaller
 
-/// Finds the support files an app scatters across `~/Library` and removes the app
-/// plus the user's chosen leftovers together — always to the Trash, always after a
-/// safety check (it reuses `Cleaner`).
+/// Finds the support files an app scatters across `~/Library` and `/Library` and
+/// removes the app plus the user's chosen leftovers — always to the Trash, always
+/// after a safety check (it reuses `Cleaner`).
 actor AppUninstaller {
     static let shared = AppUninstaller()
 
     private let fileManager = FileManager.default
 
-    /// Build a removal plan for an app bundle. Matches leftovers by bundle id
-    /// (exact or `bundleID.` prefix) and, as a fallback, by the app's display name.
-    func plan(forApp appURL: URL, bundleID: String?) async -> UninstallPlan {
-        let appName = appURL.deletingPathExtension().lastPathComponent
-        let home = fileManager.homeDirectoryForCurrentUser.path
-        var leftovers: [AppLeftover] = []
-
-        // The bundle itself.
-        let appSize = await FileScanner.shared.directorySize(at: appURL)
-        leftovers.append(AppLeftover(url: appURL, size: appSize, group: .app))
-
-        // (directory, group) pairs to scan for matching entries.
-        let searchDirs: [(String, AppLeftover.Group)] = [
+    /// (directory, group) pairs scanned for matching leftovers. Covers every common
+    /// macOS location, user-domain and system-domain.
+    private func searchDirs(home: String) -> [(String, AppLeftover.Group)] {
+        [
             ("\(home)/Library/Application Support", .support),
             ("\(home)/Library/Caches", .cache),
+            ("\(home)/Library/Preferences", .preferences),
+            ("\(home)/Library/Preferences/ByHost", .preferences),
             ("\(home)/Library/Logs", .logs),
             ("\(home)/Library/Containers", .containers),
             ("\(home)/Library/Group Containers", .containers),
-            ("\(home)/Library/Saved Application State", .state),
-            ("\(home)/Library/LaunchAgents", .launch),
             ("\(home)/Library/Application Scripts", .containers),
+            ("\(home)/Library/Saved Application State", .state),
+            ("\(home)/Library/WebKit", .support),
+            ("\(home)/Library/HTTPStorages", .support),
+            ("\(home)/Library/Cookies", .support),
+            ("\(home)/Library/Frameworks", .support),
+            ("\(home)/Library/LaunchAgents", .launch),
+            // System domain (often root-owned; removal will be reported if blocked).
+            ("/Library/Application Support", .support),
+            ("/Library/Caches", .cache),
+            ("/Library/Preferences", .preferences),
+            ("/Library/LaunchAgents", .launch),
+            ("/Library/LaunchDaemons", .launch),
+            ("/Library/Frameworks", .support),
         ]
+    }
 
-        for (dir, group) in searchDirs {
+    /// Build a removal plan: the bundle + every matching leftover (incl. hidden ones).
+    func plan(forApp appURL: URL, bundleID: String?) async -> UninstallPlan {
+        let appName = appURL.deletingPathExtension().lastPathComponent
+        let execName = (Bundle(url: appURL)?.infoDictionary?["CFBundleExecutable"] as? String) ?? appName
+        let home = fileManager.homeDirectoryForCurrentUser.path
+
+        var leftovers: [AppLeftover] = []
+        var seen = Set<String>()
+
+        // The bundle itself (now sized correctly — directorySize recurses into the package).
+        let appSize = await FileScanner.shared.directorySize(at: appURL)
+        leftovers.append(AppLeftover(url: appURL, size: appSize, group: .app))
+        seen.insert(appURL.standardizedFileURL.path)
+
+        for (dir, group) in searchDirs(home: home) {
+            // `contentsOfDirectory` includes dot-files, so hidden leftovers are found.
             guard let entries = try? fileManager.contentsOfDirectory(atPath: dir) else { continue }
-            for entry in entries where matches(entry, bundleID: bundleID, appName: appName) {
+            for entry in entries where matches(entry, bundleID: bundleID, appName: appName, execName: execName) {
                 let url = URL(fileURLWithPath: "\(dir)/\(entry)")
-                guard !SafetyRules.isNeverDelete(url) else { continue }
+                let key = url.standardizedFileURL.path
+                guard !seen.contains(key), !SafetyRules.isNeverDelete(url) else { continue }
+                seen.insert(key)
                 let size = await FileScanner.shared.directorySize(at: url)
                 leftovers.append(AppLeftover(url: url, size: max(size, 1), group: group))
             }
         }
 
-        // Preferences: <bundleID>.plist (+ ByHost variants).
-        if let bundleID {
-            let prefs = "\(home)/Library/Preferences"
-            if let entries = try? fileManager.contentsOfDirectory(atPath: prefs) {
-                for entry in entries where entry.hasPrefix(bundleID) && entry.hasSuffix(".plist") {
-                    let url = URL(fileURLWithPath: "\(prefs)/\(entry)")
-                    guard !SafetyRules.isNeverDelete(url) else { continue }
-                    let size = (try? url.resourceValues(forKeys: [.totalFileAllocatedSizeKey]))?.totalFileAllocatedSize ?? 0
-                    leftovers.append(AppLeftover(url: url, size: max(Int64(size), 1), group: .preferences))
-                }
-            }
-        }
-
+        // Largest leftovers first within each group (after the .app row).
+        leftovers = [leftovers[0]] + leftovers.dropFirst().sorted { $0.size > $1.size }
         return UninstallPlan(appName: appName, bundleID: bundleID, leftovers: leftovers)
     }
 
@@ -122,18 +133,20 @@ actor AppUninstaller {
         return await Cleaner.shared.trash(items)
     }
 
-    /// Leftover-name matching. Bundle id is the strong signal (`com.foo.bar` or
-    /// `com.foo.bar.helper`); the display name is a weaker fallback requiring an
-    /// exact case-insensitive match to avoid sweeping up unrelated folders.
-    nonisolated func matches(_ entry: String, bundleID: String?, appName: String) -> Bool {
-        if let bundleID, !bundleID.isEmpty {
-            let base = (entry as NSString).deletingPathExtension
-            if entry == bundleID || base == bundleID { return true }
-            if entry.hasPrefix(bundleID + ".") || base.hasPrefix(bundleID + ".") { return true }
-            if entry.hasPrefix(bundleID + " ") { return true }   // "com.foo.bar.savedState"
-        }
-        // Fallback on display name — exact match only.
+    /// Leftover-name matching. Bundle id is the strong signal (`com.foo.bar`,
+    /// `com.foo.bar.helper`, ByHost `com.foo.bar.<uuid>.plist`). Display name and
+    /// executable name match only EXACTLY (case-insensitive) to avoid sweeping up a
+    /// different app (e.g. uninstalling "Widget" must not touch "Widget Pro").
+    nonisolated func matches(_ entry: String, bundleID: String?, appName: String, execName: String = "") -> Bool {
         let base = (entry as NSString).deletingPathExtension
-        return base.compare(appName, options: .caseInsensitive) == .orderedSame
+        if let b = bundleID, !b.isEmpty {
+            if entry == b || base == b { return true }
+            if entry.hasPrefix(b + ".") || base.hasPrefix(b + ".") { return true }   // helpers + ByHost
+            if entry.hasPrefix(b + " ") { return true }
+        }
+        for name in [appName, execName] where !name.isEmpty {
+            if base.compare(name, options: .caseInsensitive) == .orderedSame { return true }
+        }
+        return false
     }
 }

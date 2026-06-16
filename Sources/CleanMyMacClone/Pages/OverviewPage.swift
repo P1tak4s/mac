@@ -65,7 +65,7 @@ struct OverviewPage: View {
             VStack(spacing: Space.sm) {
                 ScanRoundButton(accent: accent, isScanning: scanner.isScanning, enabled: !scanner.isScanning) {
                     route = .cleanup
-                    Task { await scanner.startScan(kinds: cleanupKinds) }
+                    scanner.beginScan(kinds: cleanupKinds)
                 }
                 Text(scanner.isScanning ? "Scanning…" : "Smart Scan")
                     .font(.auraCallout).foregroundStyle(Palette.textSecondary)
@@ -189,7 +189,7 @@ struct OverviewPage: View {
                     .font(.auraBody).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
                 AuraButton(title: "Start Smart Scan", icon: "sparkles", style: .primary) {
                     route = .cleanup
-                    Task { await scanner.startScan(kinds: cleanupKinds) }
+                    scanner.beginScan(kinds: cleanupKinds)
                 }
             }
         }
