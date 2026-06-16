@@ -1,12 +1,36 @@
 import SwiftUI
 import AppKit
 
+/// How the expanded file list is ordered. Applies to the on-screen list only —
+/// selection and the underlying model are untouched.
+enum FileSortMode: String, CaseIterable, Identifiable {
+    case size, date, type, name
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .size: return "Size"
+        case .date: return "Date"
+        case .type: return "Type"
+        case .name: return "Name"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .size: return "arrow.down.right.circle"
+        case .date: return "calendar"
+        case .type: return "tag"
+        case .name: return "textformat"
+        }
+    }
+}
+
 struct ScanResultCard: View {
     @Binding var category: JunkCategory
     @ObservedObject var vm: ScannerViewModel
     @State private var expanded = false
     @State private var showConfirm = false
     @State private var uninstallTarget: JunkItem?
+    @State private var sortMode: FileSortMode = .size
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -47,6 +71,9 @@ struct ScanResultCard: View {
         }
         .sheet(item: $uninstallTarget) { app in
             AppUninstallSheet(app: app, vm: vm) { uninstallTarget = nil }
+        }
+        .onChange(of: sortMode) { _ in
+            withAnimation(.easeInOut(duration: 0.2)) { sortItems() }
         }
     }
 
@@ -220,6 +247,8 @@ struct ScanResultCard: View {
 
             Spacer()
 
+            if category.items.count > 1 { sortMenu }
+
             Text("\(category.items.count) item\(category.items.count == 1 ? "" : "s") · \(category.displayTotalSize) total")
                 .font(.system(size: 11))
                 .foregroundStyle(.white.opacity(0.5))
@@ -227,6 +256,51 @@ struct ScanResultCard: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 10)
         .background(Color.black.opacity(0.15))
+    }
+
+    private var sortMenu: some View {
+        Menu {
+            ForEach(FileSortMode.allCases) { mode in
+                Button {
+                    sortMode = mode
+                } label: {
+                    Label(mode.label, systemImage: sortMode == mode ? "checkmark" : mode.symbol)
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "arrow.up.arrow.down")
+                Text("Sort: \(sortMode.label)")
+            }
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.white.opacity(0.8))
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(.white.opacity(0.12), in: Capsule())
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+
+    /// Reorder the on-screen list. Selection rides along with each item, so it is
+    /// preserved across sorts.
+    private func sortItems() {
+        switch sortMode {
+        case .size:
+            category.items.sort { $0.size > $1.size }
+        case .date:
+            category.items.sort { ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) }
+        case .name:
+            category.items.sort {
+                $0.url.lastPathComponent.localizedCaseInsensitiveCompare($1.url.lastPathComponent) == .orderedAscending
+            }
+        case .type:
+            category.items.sort {
+                let a = $0.fileKind?.rawValue ?? "zzz"
+                let b = $1.fileKind?.rawValue ?? "zzz"
+                return a == b ? $0.size > $1.size : a < b
+            }
+        }
     }
 
     private var checkboxSymbol: String {
