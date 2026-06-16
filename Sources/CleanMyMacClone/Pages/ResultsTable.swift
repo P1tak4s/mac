@@ -29,10 +29,18 @@ struct ResultsTable: View {
 
     @State private var sort: FileSortMode = .size
     @State private var ascending = false
+    @State private var showHidden = true
+
+    private var hiddenCount: Int {
+        scanner.categories(in: kinds).flatMap { $0.items }.filter { $0.url.lastPathComponent.hasPrefix(".") }.count
+    }
 
     private var rows: [TableRow] {
         var all = scanner.categories(in: kinds).flatMap { cat in
             cat.items.map { TableRow(kind: cat.kind, item: $0) }
+        }
+        if !showHidden {
+            all = all.filter { !$0.item.url.lastPathComponent.hasPrefix(".") }
         }
         if !search.isEmpty {
             all = all.filter {
@@ -55,6 +63,8 @@ struct ResultsTable: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            tableBar
+            Divider().overlay(Palette.hairline)
             header
             Divider().overlay(Palette.hairline)
             LazyVStack(spacing: 0) {
@@ -71,6 +81,28 @@ struct ResultsTable: View {
         }
         .padding(.vertical, Space.xs)
         .glassCard()
+    }
+
+    private var tableBar: some View {
+        HStack(spacing: Space.sm) {
+            Text("\(rows.count) items").font(.auraCaption).foregroundStyle(Palette.textTertiary)
+            Spacer()
+            if hiddenCount > 0 {
+                Button { showHidden.toggle() } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: showHidden ? "eye.fill" : "eye.slash.fill").font(.system(size: 10))
+                        Text(showHidden ? "Hidden shown (\(hiddenCount))" : "Hidden files off")
+                            .font(.auraCallout)
+                    }
+                    .foregroundStyle(showHidden ? Palette.textSecondary : Palette.textTertiary)
+                    .padding(.horizontal, Space.sm).padding(.vertical, 5)
+                    .background(Palette.glassFill, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("Show or hide dot-files like .DS_Store in results")
+            }
+        }
+        .padding(.horizontal, Space.md).padding(.vertical, Space.xs)
     }
 
     private var header: some View {

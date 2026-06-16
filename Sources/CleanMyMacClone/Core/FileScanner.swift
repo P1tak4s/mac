@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 /// Discovers junk and clutter. Pure read-only work — nothing here ever deletes a
 /// file (that lives in `Cleaner`). Every item it returns has already been filtered
@@ -16,10 +17,37 @@ actor FileScanner {
     ]
 
     /// Count of paths skipped during the current scan session because of permission
-    /// errors. The view model resets this before a section scan and reads it after,
-    /// so the UI can say "12 items skipped (grant Full Disk Access to scan them)".
+    /// errors, plus a capped sample of which paths and why — so the UI can list
+    /// exactly what was skipped instead of silently ignoring it.
     private(set) var skippedCount = 0
-    func resetSkipCounter() { skippedCount = 0 }
+    private(set) var skippedDetails: [SkippedPath] = []
+    private let maxSkippedDetails = 40
+
+    func resetSkipCounter() { skippedCount = 0; skippedDetails = [] }
+
+    private func noteSkip(_ url: URL, _ error: Error) {
+        skippedCount += 1
+        if skippedDetails.count < maxSkippedDetails {
+            skippedDetails.append(SkippedPath(url: url, reason: (error as NSError).localizedDescription))
+        }
+    }
+
+    /// Value bucket captured by the synchronous `errorHandler` closures (which run
+    /// in a nonisolated context and can't touch actor state). Folded back in with
+    /// `absorb` once enumeration finishes on the actor.
+    struct SkipBucket {
+        var count = 0
+        var details: [SkippedPath] = []
+        mutating func note(_ url: URL, _ error: Error) {
+            count += 1
+            if details.count < 20 { details.append(SkippedPath(url: url, reason: (error as NSError).localizedDescription)) }
+        }
+    }
+
+    private func absorb(_ bucket: SkipBucket) {
+        skippedCount += bucket.count
+        for d in bucket.details where skippedDetails.count < maxSkippedDetails { skippedDetails.append(d) }
+    }
 
     // MARK: Item construction (safety gate)
 
@@ -51,38 +79,57 @@ actor FileScanner {
         )
     }
 
-    // MARK: Size calculation (symlink-safe)
+    // MARK: Size calculation (allocated, symlink-safe, hard-link-deduped)
 
-    /// Recursively size a file or directory. Symlinks are never followed and never
-    /// counted (so we don't double-count or wander out of an allowed area), and
-    /// permission failures bump the skip counter instead of aborting.
+    /// Recursively size a file, folder OR package bundle using POSIX `lstat`:
+    /// - counts the *allocated* size on disk (`st_blocks * 512`, the APFS reality
+    ///   Finder's "Size on Disk" shows), not the logical byte length;
+    /// - recurses INTO package bundles (e.g. `.app`) so an application's real size
+    ///   is reported — the old code skipped package contents and returned ~0;
+    /// - never follows symlinks and counts each one as 0;
+    /// - de-duplicates hard links (same dev+inode counted once) to avoid double
+    ///   counting;
+    /// - records permission failures (what + why) instead of swallowing them;
+    /// - honours task cancellation on large trees.
     func directorySize(at url: URL) -> Int64 {
-        var values = try? url.resourceValues(forKeys: sizeKeys)
-        if values?.isSymbolicLink == true { return 0 }
-        if values?.isRegularFile == true {
-            return Int64(values?.totalFileAllocatedSize ?? values?.fileAllocatedSize ?? 0)
+        var seenHardlinks = Set<UInt64>()
+
+        var rootSt = stat()
+        if lstat(url.path, &rootSt) == 0 {
+            let mode = rootSt.st_mode & S_IFMT
+            if mode == S_IFLNK { return 0 }
+            if mode == S_IFREG { return Int64(rootSt.st_blocks) * 512 }
         }
 
-        var localSkips = 0
+        var localSkips = SkipBucket()
         guard let enumerator = fileManager.enumerator(
             at: url,
-            includingPropertiesForKeys: Array(sizeKeys),
-            options: [.skipsPackageDescendants],
-            errorHandler: { _, _ in localSkips += 1; return true }
-        ) else { skippedCount += 1; return 0 }
+            includingPropertiesForKeys: [.isSymbolicLinkKey],
+            options: [],            // descend into packages for a real size
+            errorHandler: { u, e in localSkips.note(u, e); return true }
+        ) else {
+            noteSkip(url, CocoaError(.fileReadNoPermission))
+            return 0
+        }
 
         var total: Int64 = 0
         for case let fileURL as URL in enumerator {
-            values = try? fileURL.resourceValues(forKeys: sizeKeys)
-            if values?.isSymbolicLink == true {
-                enumerator.skipDescendants()   // never follow a symlinked directory
-                continue
-            }
-            if values?.isRegularFile == true {
-                total += Int64(values?.totalFileAllocatedSize ?? values?.fileAllocatedSize ?? 0)
+            if Task.isCancelled { break }
+            var st = stat()
+            guard lstat(fileURL.path, &st) == 0 else { continue }
+            let mode = st.st_mode & S_IFMT
+            if mode == S_IFLNK { enumerator.skipDescendants(); continue }   // never follow symlinks
+            if mode == S_IFREG {
+                if st.st_nlink > 1 {                                        // hard link — count once
+                    let key = (UInt64(bitPattern: Int64(st.st_dev)) &* 0x9E3779B1) ^ UInt64(st.st_ino)
+                    if !seenHardlinks.insert(key).inserted { continue }
+                }
+                total += Int64(st.st_blocks) * 512
+            } else if mode == S_IFDIR {
+                total += Int64(st.st_blocks) * 512                          // directory metadata (matches du)
             }
         }
-        skippedCount += localSkips
+        absorb(localSkips)
         return total
     }
 
@@ -172,18 +219,21 @@ actor FileScanner {
         limit: Int = 100,
         maxScanned: Int = 250_000
     ) -> [JunkItem] {
+        // Hidden files ARE included (real disk usage); only package internals are
+        // skipped so an app's own files aren't listed as loose large files.
         let keys: Set<URLResourceKey> = sizeKeys.union([.contentAccessDateKey, .contentModificationDateKey])
-        var localSkips = 0
+        var localSkips = SkipBucket()
         guard let enumerator = fileManager.enumerator(
             at: root,
             includingPropertiesForKeys: Array(keys),
-            options: [.skipsHiddenFiles, .skipsPackageDescendants],
-            errorHandler: { _, _ in localSkips += 1; return true }
-        ) else { skippedCount += 1; return [] }
+            options: [.skipsPackageDescendants],
+            errorHandler: { u, e in localSkips.note(u, e); return true }
+        ) else { noteSkip(root, CocoaError(.fileReadNoPermission)); return [] }
 
         var items: [JunkItem] = []
         var scanned = 0
         for case let url as URL in enumerator {
+            if Task.isCancelled { break }
             scanned += 1
             if scanned > maxScanned { break }
             let values = try? url.resourceValues(forKeys: keys)
@@ -199,7 +249,7 @@ actor FileScanner {
                 }
             }
         }
-        skippedCount += localSkips
+        absorb(localSkips)
         return Array(items.sorted { $0.size > $1.size }.prefix(limit))
     }
 
@@ -229,19 +279,20 @@ actor FileScanner {
         let roots = ["\(home)/Downloads", "\(home)/Desktop"]
         let keys: Set<URLResourceKey> = sizeKeys.union([.contentAccessDateKey, .contentModificationDateKey])
         var items: [JunkItem] = []
+        var localSkips = SkipBucket()
 
         for rootPath in roots {
             guard fileManager.fileExists(atPath: rootPath) else { continue }
             let root = URL(fileURLWithPath: rootPath)
-            var localSkips = 0
             guard let enumerator = fileManager.enumerator(
                 at: root,
                 includingPropertiesForKeys: Array(keys),
-                options: [.skipsHiddenFiles, .skipsPackageDescendants],
-                errorHandler: { _, _ in localSkips += 1; return true }
-            ) else { skippedCount += 1; continue }
+                options: [.skipsPackageDescendants],
+                errorHandler: { u, e in localSkips.note(u, e); return true }
+            ) else { noteSkip(root, CocoaError(.fileReadNoPermission)); continue }
 
             for case let url as URL in enumerator {
+                if Task.isCancelled { break }
                 let values = try? url.resourceValues(forKeys: keys)
                 if values?.isSymbolicLink == true { enumerator.skipDescendants(); continue }
                 guard values?.isRegularFile == true,
@@ -256,8 +307,8 @@ actor FileScanner {
                     items.append(item)
                 }
             }
-            skippedCount += localSkips
         }
+        absorb(localSkips)
         return Array(items.sorted { $0.size > $1.size }.prefix(limit))
     }
 

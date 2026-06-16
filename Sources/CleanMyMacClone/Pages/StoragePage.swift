@@ -63,9 +63,12 @@ struct StoragePage: View {
                 }
                 Spacer()
                 HStack(spacing: Space.sm) {
-                    AuraButton(title: scanner.isScanning ? "Scanning…" : (hasResults ? "Rescan" : "Scan"),
-                               icon: "arrow.clockwise", style: .secondary) {
-                        Task { await scanner.startScan(kinds: kinds) }
+                    if scanner.isScanning {
+                        AuraButton(title: "Cancel", icon: "xmark", style: .secondary) { scanner.cancelScan() }
+                    } else {
+                        AuraButton(title: hasResults ? "Rescan" : "Scan", icon: "arrow.clockwise", style: .secondary) {
+                            scanner.beginScan(kinds: kinds)
+                        }
                     }
                     AuraButton(title: "Clean \(scanner.display(scanner.selectedBytes(in: kinds)))", icon: "trash", style: .primary) {
                         showConfirm = true

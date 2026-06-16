@@ -45,11 +45,17 @@ actor Cleaner {
             }
             do {
                 try fileManager.trashItem(at: item.url, resultingItemURL: nil)
-                result.reclaimedBytes += item.size
-                result.removedCount += 1
+                // Verify the move actually completed (don't credit space that's still there).
+                if fileManager.fileExists(atPath: item.url.path) {
+                    result.skipped.append(SkippedPath(url: item.url, reason: "Move to Trash did not complete"))
+                } else {
+                    result.reclaimedBytes += item.size
+                    result.removedCount += 1
+                }
             } catch {
+                // trashItem is atomic: on failure nothing moved, so no rollback needed.
                 result.skipped.append(SkippedPath(url: item.url,
-                    reason: "Couldn't move to Trash (\(shortError(error)))"))
+                    reason: trashFailureReason(item.url, error)))
             }
         }
         return result
@@ -132,5 +138,18 @@ actor Cleaner {
     private func shortError(_ error: Error) -> String {
         let ns = error as NSError
         return ns.localizedDescription.isEmpty ? "error \(ns.code)" : ns.localizedDescription
+    }
+
+    /// Human reason for a failed Trash move, distinguishing locked / permission cases.
+    private func trashFailureReason(_ url: URL, _ error: Error) -> String {
+        if let attrs = try? fileManager.attributesOfItem(atPath: url.path),
+           (attrs[.immutable] as? Bool) == true {
+            return "File is locked — unlock it in Finder ▸ Get Info, then retry"
+        }
+        let ns = error as NSError
+        if ns.code == NSFileWriteNoPermissionError || ns.code == NSFileReadNoPermissionError {
+            return "Permission denied — grant Full Disk Access or admin rights"
+        }
+        return "Couldn't move to Trash (\(shortError(error)))"
     }
 }

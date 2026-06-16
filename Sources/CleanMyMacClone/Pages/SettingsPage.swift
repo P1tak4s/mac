@@ -52,16 +52,46 @@ struct SettingsPage: View {
     private var permissionsSection: some View {
         card("Full Disk Access", icon: "lock.shield.fill") {
             HStack {
-                StatusBadge(text: scanner.hasFullDiskAccess ? "Granted" : "Not granted",
-                            tint: scanner.hasFullDiskAccess ? Palette.success : Palette.warning,
-                            glyph: scanner.hasFullDiskAccess ? "checkmark" : "exclamationmark")
+                StatusBadge(text: scanner.permissionStatus.label, tint: permissionTint, glyph: permissionGlyph)
                 Spacer()
                 AuraButton(title: "Open Privacy Settings", icon: "gear", style: .secondary) {
                     PermissionsHelper.openFullDiskAccessSettings()
                 }
             }
-            Text("Without Full Disk Access, Mac CleanUP still scans everything it can reach and reports what it had to skip. Grant access for the deepest scan.")
+            Text("Without Full Disk Access, Mac CleanUP still scans everything it can reach and reports exactly what it had to skip. Grant access for the deepest scan.")
                 .font(.auraCaption).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+
+            if !scanner.lastScanSkippedDetails.isEmpty {
+                Divider().overlay(Palette.hairline.opacity(0.5)).padding(.vertical, 2)
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10)).foregroundStyle(Palette.warning)
+                    Text("\(scanner.lastScanSkipped) location\(scanner.lastScanSkipped == 1 ? "" : "s") skipped on the last scan")
+                        .font(.auraCallout).foregroundStyle(Palette.textSecondary)
+                }
+                ForEach(scanner.lastScanSkippedDetails.prefix(8)) { s in
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(pretty(s.url.path)).font(.auraMonoSm).foregroundStyle(Palette.textPrimary)
+                            .lineLimit(1).truncationMode(.middle)
+                        Text(s.reason).font(.auraCaption).foregroundStyle(Palette.textTertiary).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 2)
+                }
+            }
+        }
+    }
+
+    private var permissionTint: Color {
+        switch scanner.permissionStatus {
+        case .granted: return Palette.success
+        case .limited: return Palette.warning
+        case .missing: return Palette.danger
+        }
+    }
+    private var permissionGlyph: String {
+        switch scanner.permissionStatus {
+        case .granted: return "checkmark"
+        case .limited: return "exclamationmark"
+        case .missing: return "xmark"
         }
     }
 

@@ -134,7 +134,7 @@ struct SidebarView: View {
             }
             AuraButton(title: "Smart Scan", icon: "sparkles", style: .primary, fullWidth: true) {
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) { route = .cleanup }
-                Task { await scanner.startScan(kinds: ScannerViewModel.cleanupKinds) }
+                scanner.beginScan(kinds: ScannerViewModel.cleanupKinds)
             }
         }
     }

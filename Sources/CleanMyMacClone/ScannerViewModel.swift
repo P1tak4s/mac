@@ -27,7 +27,11 @@ final class ScannerViewModel: ObservableObject {
     @Published var scanProgress: Double = 0
     @Published var lastScanDate: Date? = nil
     @Published var lastScanSkipped: Int = 0
+    @Published var lastScanSkippedDetails: [SkippedPath] = []
+    @Published var permissionStatus: PermissionStatus = PermissionsHelper.status()
     @Published var activityLog: [ActivityEvent] = []
+
+    private var scanTask: Task<Void, Never>?
 
     private func log(_ icon: String, _ title: String, _ detail: String, _ tint: Color) {
         activityLog.insert(ActivityEvent(date: Date(), icon: icon, title: title, detail: detail, tint: tint), at: 0)
@@ -91,11 +95,24 @@ final class ScannerViewModel: ObservableObject {
 
     // MARK: Scanning
 
+    /// Start a scan as a cancellable task (so the UI can stop a long scan).
+    func beginScan(kinds: [JunkCategoryKind]) {
+        scanTask?.cancel()
+        scanTask = Task { await startScan(kinds: kinds) }
+    }
+
+    func cancelScan() {
+        scanTask?.cancel()
+        isScanning = false
+        currentlyScanning = nil
+    }
+
     func startScan(kinds: [JunkCategoryKind]) async {
         guard !kinds.isEmpty, !isScanning else { return }
         isScanning = true
         scanProgress = 0
-        hasFullDiskAccess = PermissionsHelper.hasFullDiskAccess()
+        permissionStatus = PermissionsHelper.status()
+        hasFullDiskAccess = permissionStatus == .granted
 
         for i in categories.indices where kinds.contains(categories[i].kind) {
             categories[i].items = []
@@ -109,19 +126,27 @@ final class ScannerViewModel: ObservableObject {
         let total = Double(indices.count)
 
         for (n, i) in indices.enumerated() {
+            if Task.isCancelled { break }
             currentlyScanning = categories[i].kind
             categories[i].isScanning = true
             let items = await scan(kind: categories[i].kind, scanner: scanner)
-            categories[i].items = items
             categories[i].isScanning = false
+            // Don't commit partial results from a cancelled category.
+            if Task.isCancelled { break }
+            categories[i].items = items
             categories[i].scanComplete = true
             scanProgress = Double(n + 1) / total
         }
 
         lastScanSkipped = await scanner.skippedCount
-        lastScanDate = Date()
-        let found = foundBytes(in: kinds)
-        log("magnifyingglass", "Scan completed", "\(itemCount(in: kinds)) items · \(display(found)) found", Palette.teal)
+        lastScanSkippedDetails = await scanner.skippedDetails
+        permissionStatus = PermissionsHelper.status()
+        hasFullDiskAccess = permissionStatus == .granted
+        if !Task.isCancelled {
+            lastScanDate = Date()
+            let found = foundBytes(in: kinds)
+            log("magnifyingglass", "Scan completed", "\(itemCount(in: kinds)) items · \(display(found)) found", Palette.teal)
+        }
         currentlyScanning = nil
         isScanning = false
     }
@@ -160,7 +185,9 @@ final class ScannerViewModel: ObservableObject {
                 "~/Library/Developer/Xcode/Archives/*",
                 "~/Library/Developer/Xcode/iOS DeviceSupport/*",
                 "~/Library/Developer/Xcode/watchOS DeviceSupport/*",
-                "~/Library/Developer/Xcode/tvOS DeviceSupport/*"
+                "~/Library/Developer/Xcode/tvOS DeviceSupport/*",
+                "~/Library/Developer/CoreSimulator/Devices/*",        // old iOS/watchOS simulators
+                "~/Library/Developer/CoreSimulator/Caches/dyld/*"
             ])
         case .largeOld:
             return await scanner.scanLargeOldFiles()
