@@ -73,6 +73,13 @@ actor Cleaner {
             }
             for entry in entries {
                 let target = dir.url.appendingPathComponent(entry)
+                // Defense-in-depth: never permanently remove a protected/credential path,
+                // even when emptying a container.
+                let entryVerdict = SafetyRules.canDelete(target)
+                guard entryVerdict.allowed else {
+                    result.skipped.append(SkippedPath(url: target, reason: entryVerdict.reason ?? "Protected"))
+                    continue
+                }
                 let size = (try? target.resourceValues(forKeys: [.totalFileAllocatedSizeKey]))?.totalFileAllocatedSize ?? 0
                 do {
                     try fileManager.removeItem(at: target)

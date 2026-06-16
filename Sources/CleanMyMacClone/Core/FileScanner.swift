@@ -145,9 +145,12 @@ actor FileScanner {
             }
         }
 
+        // External-volume trash: only this user's own subfolder (.Trashes/<uid>),
+        // never other users' trashed files that share the volume.
+        let uid = getuid()
         if let volumes = try? fileManager.contentsOfDirectory(atPath: "/Volumes") {
             for volume in volumes {
-                let trash = URL(fileURLWithPath: "/Volumes/\(volume)/.Trashes")
+                let trash = URL(fileURLWithPath: "/Volumes/\(volume)/.Trashes/\(uid)")
                 if fileManager.fileExists(atPath: trash.path) {
                     let size = directorySize(at: trash)
                     if size > 0, let item = makeItem(url: trash, size: size, categorySafety: .safe, detail: "Trash on \(volume)") {

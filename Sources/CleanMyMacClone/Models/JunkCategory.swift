@@ -2,10 +2,13 @@ import Foundation
 import SwiftUI
 
 enum JunkCategoryKind: String, CaseIterable, Identifiable, Hashable {
-    case systemJunk    = "System Junk"
+    case systemJunk    = "System Cache"
     case userCache     = "User Cache"
-    case browserCache  = "Browser Caches"
-    case trash         = "Trash Bins"
+    case browserCache  = "Browser Cache"
+    case logs          = "Logs"
+    case tempFiles     = "Temporary Files"
+    case downloads     = "Downloads"
+    case trash         = "Trash"
     case xcode         = "Xcode Junk"
     case largeOld      = "Large & Old Files"
     case installers    = "Installers & Archives"
@@ -27,6 +30,9 @@ enum JunkCategoryKind: String, CaseIterable, Identifiable, Hashable {
         case .systemJunk:    return "gearshape.2.fill"
         case .userCache:     return "person.crop.circle.badge.xmark"
         case .browserCache:  return "globe"
+        case .logs:          return "doc.text.magnifyingglass"
+        case .tempFiles:     return "clock.arrow.circlepath"
+        case .downloads:     return "arrow.down.circle.fill"
         case .trash:         return "trash.fill"
         case .xcode:         return "hammer.fill"
         case .largeOld:      return "doc.zipper"
@@ -46,9 +52,12 @@ enum JunkCategoryKind: String, CaseIterable, Identifiable, Hashable {
 
     var subtitle: String {
         switch self {
-        case .systemJunk:    return "System caches, logs and temporary files"
+        case .systemJunk:    return "Shared system caches in /Library"
         case .userCache:     return "Per-app caches in your user Library (rebuilt on demand)"
         case .browserCache:  return "Web caches only — never cookies, logins, history or bookmarks"
+        case .logs:          return "System and application log files"
+        case .tempFiles:     return "Temporary files in /private/tmp"
+        case .downloads:     return "Large or old files sitting in your Downloads"
         case .trash:         return "User and volume trash bins"
         case .xcode:         return "DerivedData, archives, device support"
         case .largeOld:      return "Files over 100 MB not opened in a long time"
@@ -71,9 +80,9 @@ enum JunkCategoryKind: String, CaseIterable, Identifiable, Hashable {
     /// be upgraded to `.review` by `SafetyRules` when a path is protected.
     var safety: SafetyLevel {
         switch self {
-        case .systemJunk, .userCache, .browserCache, .trash, .xcode, .developerJunk:
+        case .systemJunk, .userCache, .browserCache, .logs, .tempFiles, .trash, .xcode, .developerJunk:
             return .safe
-        case .largeOld, .installers, .iosBackups, .launchAgents, .loginItems,
+        case .downloads, .largeOld, .installers, .iosBackups, .launchAgents, .loginItems,
              .installedApps, .unusedApps, .largeFolders, .cloudFiles,
              .nodeModules, .simulatorRuntimes:
             return .review
@@ -83,23 +92,27 @@ enum JunkCategoryKind: String, CaseIterable, Identifiable, Hashable {
     /// Accent color used for the sidebar dot and the card highlight.
     var tint: Color {
         switch self {
-        case .systemJunk:    return Color(red: 0.40, green: 0.90, blue: 0.55)
-        case .userCache:     return Color(red: 0.36, green: 0.84, blue: 0.70)
-        case .browserCache:  return Color(red: 0.36, green: 0.74, blue: 0.98)
-        case .trash:         return Color(red: 0.98, green: 0.55, blue: 0.30)
-        case .xcode:         return Color(red: 0.45, green: 0.72, blue: 1.00)
-        case .largeOld:      return Color(red: 0.78, green: 0.50, blue: 0.98)
-        case .installers:    return Color(red: 0.95, green: 0.62, blue: 0.42)
-        case .iosBackups:    return Color(red: 0.55, green: 0.62, blue: 0.98)
-        case .launchAgents:  return Color(red: 0.96, green: 0.42, blue: 0.65)
-        case .loginItems:    return Color(red: 1.00, green: 0.62, blue: 0.30)
-        case .installedApps: return Color(red: 0.42, green: 0.62, blue: 1.00)
-        case .unusedApps:    return Color(red: 0.98, green: 0.70, blue: 0.36)
-        case .largeFolders:  return Color(red: 0.62, green: 0.45, blue: 0.98)
-        case .cloudFiles:    return Color(red: 0.42, green: 0.78, blue: 0.95)
-        case .developerJunk: return Color(red: 0.20, green: 0.80, blue: 0.74)
-        case .nodeModules:   return Color(red: 0.55, green: 0.78, blue: 0.35)
-        case .simulatorRuntimes: return Color(red: 0.30, green: 0.70, blue: 0.95)
+        // All tints stay inside the locked teal→periwinkle→purple→slate ramp (no rainbow).
+        case .systemJunk:        return Palette.cat[4]
+        case .userCache:         return Palette.cat[0]
+        case .browserCache:      return Palette.cat[2]
+        case .logs:              return Palette.cat[4]
+        case .tempFiles:         return Palette.cat[5]
+        case .downloads:         return Palette.cat[2]
+        case .trash:             return Palette.cat[5]
+        case .xcode:             return Palette.cat[1]
+        case .developerJunk:     return Palette.cat[0]
+        case .largeOld:          return Palette.cat[3]
+        case .installers:        return Palette.cat[1]
+        case .iosBackups:        return Palette.cat[2]
+        case .launchAgents:      return Palette.cat[4]
+        case .loginItems:        return Palette.cat[4]
+        case .installedApps:     return Palette.cat[0]
+        case .unusedApps:        return Palette.cat[3]
+        case .largeFolders:      return Palette.cat[3]
+        case .cloudFiles:        return Palette.cat[1]
+        case .nodeModules:       return Palette.cat[5]
+        case .simulatorRuntimes: return Palette.cat[1]
         }
     }
 

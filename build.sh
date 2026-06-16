@@ -9,7 +9,7 @@ set -euo pipefail
 APP_NAME="CleanMyMacClone"
 DISPLAY_NAME="Mac CleanUP"
 BUNDLE_ID="local.cleanmymacclone"
-VERSION="1.0"
+VERSION="2.0"
 
 cd "$(dirname "$0")"
 

@@ -19,9 +19,9 @@ enum ThreatSeverity: Int, Comparable {
     }
     var tint: Color {
         switch self {
-        case .suspicious: return Color(red: 1.0, green: 0.72, blue: 0.28)
-        case .adware:     return Color(red: 1.0, green: 0.55, blue: 0.30)
-        case .malware:    return Color(red: 0.98, green: 0.36, blue: 0.42)
+        case .suspicious: return Palette.warning
+        case .adware:     return Palette.warning
+        case .malware:    return Palette.danger
         }
     }
     var symbol: String {
