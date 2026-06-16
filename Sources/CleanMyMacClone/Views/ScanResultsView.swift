@@ -4,11 +4,24 @@ struct ScanResultsView: View {
     @ObservedObject var vm: ScannerViewModel
     let section: AppSection
     let onRescan: () -> Void
+    var onLearnMore: () -> Void = {}
     @State private var showCleanAll = false
+
+    // Only surface the Full Disk Access prompt when access is actually missing —
+    // root-owned /Library denials raise the skip count but FDA can't fix those, so
+    // we don't want to imply it would.
+    private var showAccessBanner: Bool { !vm.hasFullDiskAccess }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
+                if showAccessBanner {
+                    FullDiskAccessBanner(
+                        skippedCount: vm.lastScanSkipped,
+                        onOpenSettings: { PermissionsHelper.openFullDiskAccessSettings() },
+                        onLearnMore: onLearnMore
+                    )
+                }
                 summaryCard
                 LazyVStack(spacing: 14) {
                     ForEach(section.junkCategories, id: \.self) { kind in
@@ -44,6 +57,7 @@ struct ScanResultsView: View {
     }
 
     private var summaryCard: some View {
+        VStack(alignment: .leading, spacing: 18) {
         HStack(alignment: .center, spacing: 22) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("READY TO CLEAN")
@@ -100,6 +114,12 @@ struct ScanResultsView: View {
                 .disabled(vm.totalSelectedBytes(for: section) == 0 || vm.isScanning)
             }
         }
+
+            if !breakdown.isEmpty {
+                Divider().overlay(Color.white.opacity(0.08))
+                breakdownView
+            }
+        }
         .padding(22)
         .background(
             ZStack {
@@ -125,6 +145,49 @@ struct ScanResultsView: View {
                 )
         )
         .shadow(color: .black.opacity(0.25), radius: 20, y: 8)
+    }
+
+    // MARK: Category breakdown (the dashboard's storage map)
+
+    private var breakdown: [JunkCategory] {
+        vm.categories(in: section).filter { $0.totalSize > 0 }.sorted { $0.totalSize > $1.totalSize }
+    }
+
+    private var breakdownView: some View {
+        let total = max(breakdown.reduce(Int64(0)) { $0 + $1.totalSize }, 1)
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("FOUND BY CATEGORY")
+                .font(.system(size: 10, weight: .bold)).tracking(1.4)
+                .foregroundStyle(.white.opacity(0.5))
+
+            GeometryReader { geo in
+                HStack(spacing: 2) {
+                    ForEach(breakdown) { cat in
+                        Rectangle()
+                            .fill(cat.kind.tint)
+                            .frame(width: max(3, geo.size.width * CGFloat(Double(cat.totalSize) / Double(total))))
+                    }
+                }
+            }
+            .frame(height: 10)
+            .clipShape(Capsule())
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], alignment: .leading, spacing: 8) {
+                ForEach(breakdown) { cat in
+                    HStack(spacing: 7) {
+                        Circle().fill(cat.kind.tint).frame(width: 8, height: 8)
+                        Text(cat.kind.rawValue)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text("\(cat.items.count) · \(cat.displayTotalSize)")
+                            .font(.system(size: 10, weight: .medium, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.55))
+                    }
+                }
+            }
+        }
     }
 
     @ViewBuilder

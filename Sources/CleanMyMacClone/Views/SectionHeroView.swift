@@ -7,12 +7,20 @@ struct SectionHeroView: View {
     let currentlyScanning: JunkCategoryKind?
     let onScan: () -> Void
 
+    /// Real disk fill level, shown on the MacBook's screen ring so the hero
+    /// reflects this actual Mac instead of a decorative value.
+    private var diskUsedFraction: Double { DiskInfo.current().usedFraction }
+
     var body: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 24)
+        // Centered-but-scrollable: fills & centers on a tall window, but scrolls
+        // when the hero + feature list is taller than a small laptop screen.
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 40)
 
             HStack(alignment: .center, spacing: 56) {
-                HeroIllustration(section: section)
+                MacBookHeroView(section: section, progress: diskUsedFraction)
 
                 VStack(alignment: .leading, spacing: 26) {
                     VStack(alignment: .leading, spacing: 10) {
@@ -84,62 +92,9 @@ struct SectionHeroView: View {
             }
             .padding(.bottom, 46)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.top, 30)
-    }
-}
-
-// MARK: Illustration
-
-struct HeroIllustration: View {
-    let section: AppSection
-    @State private var float = false
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 78, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [section.accent.opacity(0.80), section.accent.opacity(0.45)],
-                        startPoint: .top, endPoint: .bottom
-                    )
-                )
-                .frame(width: 270, height: 230)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 78, style: .continuous)
-                        .stroke(
-                            LinearGradient(
-                                colors: [.white.opacity(0.45), .white.opacity(0.05)],
-                                startPoint: .topLeading, endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 1.2
-                        )
-                )
-                .shadow(color: section.accent.opacity(0.55), radius: 38, y: 16)
-                .shadow(color: .black.opacity(0.35), radius: 16, y: 6)
-
-            Ellipse()
-                .fill(
-                    LinearGradient(
-                        colors: [.white.opacity(0.38), .clear],
-                        startPoint: .top, endPoint: .center
-                    )
-                )
-                .frame(width: 210, height: 70)
-                .offset(y: -68)
-                .blur(radius: 6)
-                .blendMode(.plusLighter)
-                .opacity(0.9)
-
-            Image(systemName: section.heroIcon)
-                .font(.system(size: 92, weight: .semibold))
-                .foregroundStyle(.white)
-                .shadow(color: section.accent.opacity(0.85), radius: 18, y: 5)
+                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+            }
         }
-        .frame(width: 320, height: 280)
-        .offset(y: float ? -6 : 0)
-        .animation(.easeInOut(duration: 2.5).repeatForever(autoreverses: true), value: float)
-        .onAppear { float = true }
     }
 }
 

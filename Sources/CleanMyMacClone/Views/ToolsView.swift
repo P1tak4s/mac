@@ -73,8 +73,10 @@ struct ToolsView: View {
                 symbol: "trash.fill",
                 tint: Color(red: 0.98, green: 0.55, blue: 0.30),
                 run: {
-                    let n = await FileScanner.shared.emptyHomeTrash()
-                    return n == 0 ? "Trash is already empty." : "Removed \(n) item\(n == 1 ? "" : "s") from Trash."
+                    let result = await Cleaner.shared.emptyHomeTrash()
+                    return result.removedCount == 0
+                        ? "Trash is already empty."
+                        : "Removed \(result.removedCount) item\(result.removedCount == 1 ? "" : "s") from Trash (\(result.displayReclaimed))."
                 }
             ),
             ToolAction(

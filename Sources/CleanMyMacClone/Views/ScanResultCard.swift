@@ -6,6 +6,7 @@ struct ScanResultCard: View {
     @ObservedObject var vm: ScannerViewModel
     @State private var expanded = false
     @State private var showConfirm = false
+    @State private var uninstallTarget: JunkItem?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -38,11 +39,14 @@ struct ScanResultCard: View {
             titleVisibility: .visible
         ) {
             Button(confirmButtonLabel, role: .destructive) {
-                Task { await vm.clean(category: category.kind) }
+                Task { await vm.cleanAndSummarize(category: category.kind) }
             }
             Button("Cancel", role: .cancel) { }
         } message: {
             Text(deletionPreview())
+        }
+        .sheet(item: $uninstallTarget) { app in
+            AppUninstallSheet(app: app, vm: vm) { uninstallTarget = nil }
         }
     }
 
@@ -81,108 +85,100 @@ struct ScanResultCard: View {
             }
             .frame(width: 48, height: 48)
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(category.kind.rawValue)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 8) {
+                    Text(category.kind.rawValue)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                    if !category.kind.isReadOnly {
+                        SafetyPill(level: category.kind.safety)
+                    }
+                }
                 Text(category.isScanning ? "Scanning…" : category.kind.subtitle)
                     .font(.system(size: 12))
                     .foregroundStyle(.white.opacity(0.6))
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
-            Spacer()
+            Spacer(minLength: 12)
 
             if category.isScanning {
                 ProgressView().controlSize(.small).tint(.white)
             } else if category.kind.isReadOnly {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("\(category.items.count)")
-                        .font(.system(size: 22, weight: .bold, design: .rounded))
-                        .foregroundStyle(category.kind.tint)
-                    Text(category.items.count == 1 ? "item" : "items")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.5))
-                }
-                .frame(minWidth: 70, alignment: .trailing)
-
-                Button {
-                    withAnimation(.easeInOut(duration: 0.18)) { expanded.toggle() }
-                } label: {
-                    HStack(spacing: 5) {
-                        Text(expanded ? "Hide" : "Review")
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 10, weight: .bold))
-                    }
-                    .font(.system(size: 12, weight: .medium))
-                    .padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(.white.opacity(0.14))
-                    .foregroundStyle(.white)
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .disabled(category.items.isEmpty)
-                .opacity(category.items.isEmpty ? 0.4 : 1)
-
-                if let settingsURL = category.kind.settingsURL {
-                    Button {
-                        NSWorkspace.shared.open(settingsURL)
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "gear")
-                            Text("Open Settings")
-                        }
-                        .font(.system(size: 12, weight: .semibold))
-                        .padding(.horizontal, 16).padding(.vertical, 8)
-                        .background(category.kind.tint.opacity(0.85))
-                        .foregroundStyle(.black)
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
+                readOnlyTrailing
             } else {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(category.displaySelectedSize)
-                        .font(.system(size: 18, weight: .bold, design: .rounded))
-                        .foregroundStyle(category.selectedCount > 0 ? .yellow : .white.opacity(0.55))
-                        .contentTransition(.numericText())
-                    Text("\(category.selectedCount) of \(category.items.count) selected")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.5))
-                }
-                .frame(minWidth: 120, alignment: .trailing)
-
-                Button {
-                    withAnimation(.easeInOut(duration: 0.18)) { expanded.toggle() }
-                } label: {
-                    HStack(spacing: 5) {
-                        Text(expanded ? "Hide" : "Review")
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 10, weight: .bold))
-                    }
-                    .font(.system(size: 12, weight: .medium))
-                    .padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(.white.opacity(0.14))
-                    .foregroundStyle(.white)
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .disabled(category.items.isEmpty)
-                .opacity(category.items.isEmpty ? 0.4 : 1)
-
-                Button { showConfirm = true } label: {
-                    Text("Clean")
-                        .font(.system(size: 12, weight: .bold))
-                        .padding(.horizontal, 20).padding(.vertical, 8)
-                        .background(cleanBg)
-                        .foregroundStyle(category.selectedCount == 0 ? .white.opacity(0.4) : .black)
-                        .clipShape(Capsule())
-                        .shadow(color: category.selectedCount > 0 ? .yellow.opacity(0.3) : .clear, radius: 6, y: 1)
-                }
-                .buttonStyle(.plain)
-                .disabled(category.selectedCount == 0)
+                cleanableTrailing
             }
         }
         .padding(18)
+    }
+
+    private var readOnlyTrailing: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .trailing, spacing: 2) {
+                Text("\(category.items.count)")
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .foregroundStyle(category.kind.tint)
+                Text(category.items.count == 1 ? "item" : "items")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.5))
+            }
+            reviewButton
+            if let settingsURL = category.kind.settingsURL {
+                PillButton(title: "Open Settings", systemImage: "gear", filled: true, tint: category.kind.tint) {
+                    NSWorkspace.shared.open(settingsURL)
+                }
+            }
+        }
+    }
+
+    private var cleanableTrailing: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(category.displaySelectedSize)
+                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                    .foregroundStyle(category.selectedCount > 0 ? .yellow : .white.opacity(0.55))
+                    .contentTransition(.numericText())
+                Text("\(category.selectedCount) of \(category.items.count) selected")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.5))
+            }
+            .frame(minWidth: 116, alignment: .trailing)
+
+            reviewButton
+
+            Button { showConfirm = true } label: {
+                Text("Clean")
+                    .font(.system(size: 12, weight: .bold))
+                    .padding(.horizontal, 20).padding(.vertical, 8)
+                    .background(cleanBg)
+                    .foregroundStyle(category.selectedCount == 0 ? .white.opacity(0.4) : .black)
+                    .clipShape(Capsule())
+                    .shadow(color: category.selectedCount > 0 ? .yellow.opacity(0.3) : .clear, radius: 6, y: 1)
+            }
+            .buttonStyle(.plain)
+            .disabled(category.selectedCount == 0)
+        }
+    }
+
+    private var reviewButton: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.18)) { expanded.toggle() }
+        } label: {
+            HStack(spacing: 5) {
+                Text(expanded ? "Hide" : "Review")
+                Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 10, weight: .bold))
+            }
+            .font(.system(size: 12, weight: .medium))
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .background(.white.opacity(0.14))
+            .foregroundStyle(.white)
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(category.items.isEmpty)
+        .opacity(category.items.isEmpty ? 0.4 : 1)
     }
 
     @ViewBuilder
@@ -215,6 +211,13 @@ struct ScanResultCard: View {
             }
             .buttonStyle(.plain)
 
+            if category.kind.safety == .review {
+                Text("Nothing here is selected automatically — tick only what you want to remove.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(1)
+            }
+
             Spacer()
 
             Text("\(category.items.count) item\(category.items.count == 1 ? "" : "s") · \(category.displayTotalSize) total")
@@ -237,7 +240,12 @@ struct ScanResultCard: View {
     private var fileList: some View {
         LazyVStack(spacing: 0) {
             ForEach($category.items) { $item in
-                FileRow(item: $item, tint: category.kind.tint, readOnly: category.kind.isReadOnly)
+                FileRow(
+                    item: $item,
+                    tint: category.kind.tint,
+                    readOnly: category.kind.isReadOnly,
+                    onUninstall: category.kind.supportsUninstall ? { uninstallTarget = item } : nil
+                )
                 Divider().overlay(Color.white.opacity(0.05))
             }
         }
@@ -248,7 +256,9 @@ struct ScanResultCard: View {
     private var confirmTitle: String {
         let count = category.selectedCount
         let size = category.displaySelectedSize
-        if category.kind.permanentDelete {
+        if category.kind.usesSimctl {
+            return "Delete \(count) simulator runtime\(count == 1 ? "" : "s") (\(size))?"
+        } else if category.kind.permanentDelete {
             return "Permanently delete \(count) item\(count == 1 ? "" : "s") (\(size))?"
         } else {
             return "Move \(count) item\(count == 1 ? "" : "s") (\(size)) to Trash?"
@@ -256,7 +266,8 @@ struct ScanResultCard: View {
     }
 
     private var confirmButtonLabel: String {
-        category.kind.permanentDelete ? "Empty Trash Bins" : "Move to Trash"
+        if category.kind.usesSimctl { return "Delete Runtimes" }
+        return category.kind.permanentDelete ? "Empty Trash Bins" : "Move to Trash"
     }
 
     private func deletionPreview() -> String {
@@ -275,6 +286,7 @@ private struct FileRow: View {
     @Binding var item: JunkItem
     let tint: Color
     let readOnly: Bool
+    var onUninstall: (() -> Void)? = nil
     @State private var icon: NSImage?
     @State private var hover = false
 
@@ -296,7 +308,7 @@ private struct FileRow: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle((readOnly || item.selected) ? .white : .white.opacity(0.55))
                     .lineLimit(1).truncationMode(.middle)
-                Text(prettyPath)
+                Text(item.detail ?? prettyPath)
                     .font(.system(size: 10))
                     .foregroundStyle(.white.opacity(0.42))
                     .lineLimit(1).truncationMode(.middle)
@@ -308,6 +320,19 @@ private struct FileRow: View {
                 Text(item.displaySize)
                     .font(.system(size: 12, weight: .medium, design: .monospaced))
                     .foregroundStyle((readOnly || item.selected) ? .white.opacity(0.85) : .white.opacity(0.4))
+            }
+
+            if let onUninstall {
+                Button(action: onUninstall) {
+                    Text("Uninstall…")
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 11).padding(.vertical, 6)
+                        .background(tint.opacity(0.20), in: Capsule())
+                        .overlay(Capsule().stroke(tint.opacity(0.45), lineWidth: 0.8))
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+                .help("Show all related files and remove them together")
             }
 
             Button {
@@ -327,9 +352,6 @@ private struct FileRow: View {
         .onTapGesture { if !readOnly { item.selected.toggle() } }
         .onHover { hover = $0 }
         .task(id: item.id) {
-            // NSWorkspace.shared.icon is backed by Launch Services and is
-            // fast / cached, so a hop to the main actor is fine and avoids
-            // NSImage Sendable warnings on macOS 13.
             icon = NSWorkspace.shared.icon(forFile: item.url.path)
         }
     }

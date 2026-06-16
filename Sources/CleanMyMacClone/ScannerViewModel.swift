@@ -1,6 +1,14 @@
 import Foundation
 import SwiftUI
 
+/// Snapshot shown on the before/after summary screen after a clean.
+struct CleanOutcome {
+    var result: CleanResult
+    var diskBefore: DiskInfo
+    var diskAfter: DiskInfo
+    var title: String
+}
+
 @MainActor
 final class ScannerViewModel: ObservableObject {
     @Published var categories: [JunkCategory]
@@ -8,6 +16,14 @@ final class ScannerViewModel: ObservableObject {
     @Published var currentlyScanning: JunkCategoryKind? = nil
     @Published var scanProgress: Double = 0
     @Published var selectedSection: AppSection = .smartCare
+
+    /// Paths skipped during the last scan because of permission errors.
+    @Published var lastScanSkipped: Int = 0
+    /// Drives the before/after summary sheet.
+    @Published var lastOutcome: CleanOutcome? = nil
+    @Published var showCleanSummary = false
+    /// Whether Full Disk Access appears to be granted (drives the onboarding banner).
+    @Published var hasFullDiskAccess: Bool = PermissionsHelper.hasFullDiskAccess()
 
     init() {
         self.categories = JunkCategoryKind.allCases.map { JunkCategory(kind: $0) }
@@ -18,16 +34,6 @@ final class ScannerViewModel: ObservableObject {
     func categories(in section: AppSection) -> [JunkCategory] {
         section.junkCategories.compactMap { kind in
             categories.first { $0.kind == kind }
-        }
-    }
-
-    func bindingCategories(in section: AppSection) -> [Binding<JunkCategory>] {
-        section.junkCategories.compactMap { kind in
-            guard let idx = categories.firstIndex(where: { $0.kind == kind }) else { return nil }
-            return Binding(
-                get: { self.categories[idx] },
-                set: { self.categories[idx] = $0 }
-            )
         }
     }
 
@@ -52,11 +58,6 @@ final class ScannerViewModel: ObservableObject {
         ByteCountFormatter.string(fromByteCount: totalFoundBytes(for: section), countStyle: .file)
     }
 
-    var displayTotalSelectedGlobal: String {
-        let total = categories.reduce(0) { $0 + $1.selectedSize }
-        return ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
-    }
-
     // MARK: Scanning
 
     func startScan(for section: AppSection) async {
@@ -64,6 +65,7 @@ final class ScannerViewModel: ObservableObject {
         guard !kinds.isEmpty, !isScanning else { return }
         isScanning = true
         scanProgress = 0
+        hasFullDiskAccess = PermissionsHelper.hasFullDiskAccess()
 
         for i in categories.indices where kinds.contains(categories[i].kind) {
             categories[i].items = []
@@ -72,36 +74,69 @@ final class ScannerViewModel: ObservableObject {
         }
 
         let scanner = FileScanner.shared
+        await scanner.resetSkipCounter()
         let indices = categories.indices.filter { kinds.contains(categories[$0].kind) }
         let total = Double(indices.count)
 
+        // Reuse results within a pass — e.g. derive Unused Apps from the already
+        // sized Applications list instead of sizing every bundle a second time.
+        var scannedThisPass: [JunkCategoryKind: [JunkItem]] = [:]
+
         for (n, i) in indices.enumerated() {
-            currentlyScanning = categories[i].kind
+            let kind = categories[i].kind
+            currentlyScanning = kind
             categories[i].isScanning = true
-            let items = await scan(kind: categories[i].kind, scanner: scanner)
+
+            let items: [JunkItem]
+            if kind == .unusedApps, let apps = scannedThisPass[.installedApps] {
+                items = Self.deriveUnusedApps(from: apps, minDays: 90)
+            } else {
+                items = await scan(kind: kind, scanner: scanner)
+            }
+
+            scannedThisPass[kind] = items
             categories[i].items = items
             categories[i].isScanning = false
             categories[i].scanComplete = true
             scanProgress = Double(n + 1) / total
         }
 
+        lastScanSkipped = await scanner.skippedCount
         currentlyScanning = nil
         isScanning = false
+    }
+
+    /// Filter an already-sized app list down to ones untouched for `minDays`
+    /// (or with no recorded usage), oldest first.
+    static func deriveUnusedApps(from apps: [JunkItem], minDays: Int) -> [JunkItem] {
+        apps.filter { item in
+            guard let days = FileAnalyzer.daysSince(item.lastUsed) else { return true }
+            return days >= minDays
+        }
+        .sorted { ($0.lastUsed ?? .distantPast) < ($1.lastUsed ?? .distantPast) }
     }
 
     private func scan(kind: JunkCategoryKind, scanner: FileScanner) async -> [JunkItem] {
         switch kind {
         case .systemJunk:
             return await scanner.scanDirectories([
-                "~/Library/Caches/*",
                 "/Library/Caches/*",
-                "~/Library/Logs/*",
                 "/Library/Logs/*",
                 "/private/tmp/*",
-                "/private/var/tmp/*",
+                "/private/var/tmp/*"
+            ])
+        case .userCache:
+            return await scanner.scanDirectories([
+                "~/Library/Caches/*",
+                "~/Library/Logs/*",
                 "~/Library/Saved Application State/*",
+                "~/Library/HTTPStorages/*",
+                "~/Library/Application Support/CrashReporter/*",
+                "~/Library/Logs/DiagnosticReports/*",
                 "~/Library/Developer/CoreSimulator/Caches/*"
             ])
+        case .browserCache:
+            return await scanner.scanBrowserCaches()
         case .trash:
             return await scanner.scanTrash()
         case .xcode:
@@ -112,22 +147,55 @@ final class ScannerViewModel: ObservableObject {
                 "~/Library/Developer/Xcode/watchOS DeviceSupport/*",
                 "~/Library/Developer/Xcode/tvOS DeviceSupport/*"
             ])
-        case .mail:
-            return await scanner.scanDirectories([
-                "~/Library/Mail/V*/*/Attachments"
-            ])
         case .largeOld:
-            return await scanner.findLargeFiles(in: FileManager.default.homeDirectoryForCurrentUser)
+            return await scanner.scanLargeOldFiles()
+        case .installers:
+            return await scanner.scanInstallers()
+        case .iosBackups:
+            return await scanner.scanIOSBackups()
         case .launchAgents:
             return await scanner.scanLaunchAgents()
         case .loginItems:
             return await scanner.scanLoginItems()
         case .installedApps:
             return await scanner.scanInstalledApps()
+        case .unusedApps:
+            return await scanner.scanInstalledApps(unusedAfterDays: 90)
         case .largeFolders:
             return await scanner.scanLargeFolders()
         case .cloudFiles:
             return await scanner.scanCloudFiles()
+        case .developerJunk:
+            return await scanner.scanDirectories([
+                "~/.npm/_cacache",
+                "~/.bun/install/cache",
+                "~/Library/Caches/Yarn",
+                "~/.yarn/cache",
+                "~/Library/pnpm/store",
+                "~/.cache/pnpm",
+                "~/Library/Caches/deno",
+                "~/Library/Caches/typescript",
+                "~/Library/Caches/ms-playwright",
+                "~/Library/Caches/puppeteer",
+                "~/.expo",
+                "~/.electron",
+                "~/.cache/uv",
+                "~/.cache/pip",
+                "~/Library/Caches/pip",
+                "~/.cargo/registry/cache",
+                "~/.cargo/registry/src",
+                "~/.gradle/caches",
+                "~/.m2/repository",
+                "~/Library/Caches/go-build",
+                "~/go/pkg/mod/cache/download",
+                "~/Library/Caches/CocoaPods",
+                "~/Library/Caches/Homebrew",
+                "~/Library/Developer/Xcode/DerivedData/ModuleCache.noindex"
+            ])
+        case .nodeModules:
+            return await scanner.scanNodeModules()
+        case .simulatorRuntimes:
+            return await scanner.scanSimulatorRuntimes()
         }
     }
 
@@ -139,28 +207,67 @@ final class ScannerViewModel: ObservableObject {
         }
     }
 
-    func clean(category kind: JunkCategoryKind) async {
-        guard let idx = categories.firstIndex(where: { $0.kind == kind }) else { return }
+    /// Delete the selected items of one category and refresh it. Returns what was freed.
+    @discardableResult
+    func clean(category kind: JunkCategoryKind) async -> CleanResult {
+        guard let idx = categories.firstIndex(where: { $0.kind == kind }) else { return CleanResult() }
         let items = categories[idx].selectedItems
-        guard !items.isEmpty else { return }
-        if kind.permanentDelete {
-            _ = await FileScanner.shared.emptyContents(of: items)
+        guard !items.isEmpty else { return CleanResult() }
+
+        let result: CleanResult
+        if kind.usesSimctl {
+            result = await Cleaner.shared.deleteSimulatorRuntimes(items)
+        } else if kind.permanentDelete {
+            result = await Cleaner.shared.emptyContents(of: items)
         } else {
-            _ = await FileScanner.shared.trashItems(items)
+            result = await Cleaner.shared.trash(items)
         }
+
         categories[idx].isScanning = true
         let fresh = await scan(kind: kind, scanner: FileScanner.shared)
         categories[idx].items = fresh
         categories[idx].isScanning = false
+        return result
     }
 
+    /// Clean a single category and present the before/after summary.
+    func cleanAndSummarize(category kind: JunkCategoryKind) async {
+        let before = DiskInfo.current()
+        let result = await clean(category: kind)
+        let after = DiskInfo.current()
+        presentOutcome(result, before: before, after: after, title: kind.rawValue)
+    }
+
+    /// Clean every selected category in a section and present a combined summary.
     func cleanAllSelected(in section: AppSection) async {
+        let before = DiskInfo.current()
+        var total = CleanResult()
         for kind in section.junkCategories {
-            guard let cat = categories.first(where: { $0.kind == kind }) else { continue }
-            if cat.selectedCount > 0 {
-                await clean(category: kind)
-            }
+            guard let cat = categories.first(where: { $0.kind == kind }), cat.selectedCount > 0 else { continue }
+            total = total + (await clean(category: kind))
         }
+        let after = DiskInfo.current()
+        presentOutcome(total, before: before, after: after, title: section.heroTitle)
+    }
+
+    /// Called by the uninstaller sheet: drop the app from any list it appears in and
+    /// stage the before/after summary. The sheet shows it once it has dismissed
+    /// itself (`showCleanSummary` is flipped separately) to avoid a sheet-swap race.
+    func recordUninstall(_ result: CleanResult, appURL: URL, appName: String, before: DiskInfo, after: DiskInfo) {
+        for i in categories.indices {
+            categories[i].items.removeAll { $0.url == appURL }
+        }
+        presentOutcome(result, before: before, after: after, title: "Uninstall \(appName)", show: false)
+    }
+
+    /// True when a staged outcome is waiting to be presented (used after the
+    /// uninstall sheet dismisses).
+    var hasPendingOutcome: Bool { lastOutcome != nil }
+
+    private func presentOutcome(_ result: CleanResult, before: DiskInfo, after: DiskInfo, title: String, show: Bool = true) {
+        guard result.removedCount > 0 || !result.skipped.isEmpty else { return }
+        lastOutcome = CleanOutcome(result: result, diskBefore: before, diskAfter: after, title: title)
+        showCleanSummary = show
     }
 
     // MARK: Selection helpers

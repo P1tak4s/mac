@@ -111,10 +111,11 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
             .init(title: "Security Check", symbol: "checkerboard.shield")
         ]
         case .cleanup: return [
-            .init(title: "System Junk",      symbol: "doc.text.fill"),
-            .init(title: "Mail Attachments", symbol: "envelope.fill"),
-            .init(title: "Trash Bins",       symbol: "trash.fill"),
-            .init(title: "Xcode Junk",       symbol: "hammer.fill")
+            .init(title: "System Junk",         symbol: "gearshape.2.fill"),
+            .init(title: "User Cache",          symbol: "person.crop.circle.badge.xmark"),
+            .init(title: "Browser Caches",      symbol: "globe"),
+            .init(title: "Developer Caches",    symbol: "shippingbox.fill"),
+            .init(title: "Trash Bins",          symbol: "trash.fill")
         ]
         case .protection: return [
             .init(title: "Malware Removal",         symbol: "ant.fill"),
@@ -128,14 +129,15 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         ]
         case .applications: return [
             .init(title: "App Uninstaller", symbol: "trash.square.fill"),
-            .init(title: "App Updater",     symbol: "arrow.up.circle.fill"),
+            .init(title: "Unused Apps",     symbol: "clock.badge.xmark.fill"),
             .init(title: "File Leftovers",  symbol: "doc.on.doc.fill")
         ]
         case .myClutter: return [
-            .init(title: "Large Files",    symbol: "doc.zipper"),
-            .init(title: "Duplicates",     symbol: "doc.on.doc.fill"),
-            .init(title: "Similar Images", symbol: "photo.on.rectangle.angled"),
-            .init(title: "Downloads",      symbol: "arrow.down.circle.fill")
+            .init(title: "Large & Old Files", symbol: "doc.zipper"),
+            .init(title: "Installers",        symbol: "shippingbox.fill"),
+            .init(title: "iOS Backups",       symbol: "iphone.gen2"),
+            .init(title: "node_modules",      symbol: "folder.badge.minus"),
+            .init(title: "Largest Folders",   symbol: "folder.fill")
         ]
         case .spaceLens: return [
             .init(title: "Visual Storage Map",     symbol: "internaldrive.fill"),
@@ -155,12 +157,12 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
     /// Which scan categories this section actually runs.
     var junkCategories: [JunkCategoryKind] {
         switch self {
-        case .smartCare:    return [.systemJunk, .mail, .trash, .xcode, .largeOld]
-        case .cleanup:      return [.systemJunk, .mail, .trash, .xcode]
-        case .myClutter:    return [.largeOld, .largeFolders]
+        case .smartCare:    return [.systemJunk, .userCache, .browserCache, .developerJunk, .xcode, .trash]
+        case .cleanup:      return [.systemJunk, .userCache, .browserCache, .developerJunk, .xcode, .simulatorRuntimes, .trash]
+        case .myClutter:    return [.largeOld, .installers, .iosBackups, .nodeModules, .largeFolders]
         case .protection:   return [.launchAgents]
         case .performance:  return [.loginItems]
-        case .applications: return [.installedApps]
+        case .applications: return [.installedApps, .unusedApps]
         case .spaceLens:    return [.largeFolders]
         case .cloudCleanup: return [.cloudFiles]
         case .myTools, .myActivity: return []

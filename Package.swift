@@ -8,6 +8,11 @@ let package = Package(
         .executableTarget(
             name: "CleanMyMacClone",
             path: "Sources/CleanMyMacClone"
+        ),
+        .testTarget(
+            name: "CleanMyMacCloneTests",
+            dependencies: ["CleanMyMacClone"],
+            path: "Tests/CleanMyMacCloneTests"
         )
     ]
 )

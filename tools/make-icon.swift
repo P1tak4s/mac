@@ -1,7 +1,11 @@
 #!/usr/bin/env swift
-// Generates AppIcon.iconset/ at the repo root by drawing the icon at every
-// size macOS expects. Run with:  swift tools/make-icon.swift
+// Generates AppIcon.iconset/ at the repo root by drawing the Mac CleanUP icon
+// at every size macOS expects. Run with:  swift tools/make-icon.swift
 // Then:  iconutil -c icns AppIcon.iconset -o AppIcon.icns
+//
+// The icon is a silver MacBook (front view) with a glowing accent screen +
+// health ring, sitting on the brand dark-green squircle — matching the in-app
+// MacBookHeroView.
 
 import Foundation
 import CoreGraphics
@@ -27,12 +31,22 @@ func drawIcon(size: CGFloat) -> CGImage {
     let bounds = rect.insetBy(dx: inset, dy: inset)
     let radius = bounds.width * 0.225
 
+    let accent = CGColor(red: 0.45, green: 0.95, blue: 0.62, alpha: 1) // brand green
+
+    func silverGrad() -> CGGradient {
+        CGGradient(colorsSpace: cs, colors: [
+            CGColor(red: 0.93, green: 0.95, blue: 0.97, alpha: 1),
+            CGColor(red: 0.75, green: 0.78, blue: 0.82, alpha: 1),
+            CGColor(red: 0.55, green: 0.58, blue: 0.63, alpha: 1)
+        ] as CFArray, locations: [0, 0.55, 1])!
+    }
+
     // --- Drop shadow for the squircle ---
     ctx.saveGState()
     ctx.setShadow(offset: CGSize(width: 0, height: -size * 0.012),
                   blur: size * 0.035,
                   color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.45))
-    ctx.setFillColor(CGColor(red: 0.10, green: 0.23, blue: 0.10, alpha: 1))
+    ctx.setFillColor(CGColor(red: 0.07, green: 0.18, blue: 0.10, alpha: 1))
     ctx.addPath(CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil))
     ctx.fillPath()
     ctx.restoreGState()
@@ -45,8 +59,8 @@ func drawIcon(size: CGFloat) -> CGImage {
     let bgGrad = CGGradient(
         colorsSpace: cs,
         colors: [
-            CGColor(red: 0.13, green: 0.30, blue: 0.15, alpha: 1),
-            CGColor(red: 0.06, green: 0.16, blue: 0.08, alpha: 1)
+            CGColor(red: 0.13, green: 0.33, blue: 0.18, alpha: 1),
+            CGColor(red: 0.05, green: 0.13, blue: 0.09, alpha: 1)
         ] as CFArray,
         locations: [0, 1]
     )!
@@ -61,94 +75,140 @@ func drawIcon(size: CGFloat) -> CGImage {
     let hi = CGGradient(
         colorsSpace: cs,
         colors: [
-            CGColor(red: 0.55, green: 0.95, blue: 0.55, alpha: 0.32),
-            CGColor(red: 0.55, green: 0.95, blue: 0.55, alpha: 0.0)
+            CGColor(red: 0.55, green: 0.95, blue: 0.62, alpha: 0.30),
+            CGColor(red: 0.55, green: 0.95, blue: 0.62, alpha: 0.0)
         ] as CFArray,
         locations: [0, 1]
     )!
     ctx.drawRadialGradient(
         hi,
-        startCenter: CGPoint(x: bounds.minX + bounds.width * 0.25,
-                             y: bounds.maxY - bounds.height * 0.20),
+        startCenter: CGPoint(x: bounds.minX + bounds.width * 0.30,
+                             y: bounds.maxY - bounds.height * 0.22),
         startRadius: 0,
-        endCenter:   CGPoint(x: bounds.minX + bounds.width * 0.25,
-                             y: bounds.maxY - bounds.height * 0.20),
-        endRadius:   bounds.width * 0.55,
+        endCenter:   CGPoint(x: bounds.minX + bounds.width * 0.30,
+                             y: bounds.maxY - bounds.height * 0.22),
+        endRadius:   bounds.width * 0.60,
         options: []
     )
 
-    // --- Glossy yellow 4-point sparkle (sweeping star) in the center ---
-    let cx = bounds.midX
-    let cy = bounds.midY
-    let r1 = bounds.width * 0.36
-    let r2 = bounds.width * 0.10
+    // ---- MacBook geometry (y-up coordinate space) ----
+    let deviceW = bounds.width * 0.62
+    let lidW    = deviceW * 0.86
+    let lidH    = lidW * 0.64
+    let baseW   = deviceW
+    let baseH   = deviceW * 0.05
+    let gap     = deviceW * 0.018
+    let totalH  = lidH + gap + baseH
+    let originY = bounds.midY - totalH / 2 + bounds.height * 0.02
+    let baseRect = CGRect(x: bounds.midX - baseW / 2, y: originY, width: baseW, height: baseH)
+    let lidRect  = CGRect(x: bounds.midX - lidW / 2, y: baseRect.maxY + gap, width: lidW, height: lidH)
+    let lidCorner = lidH * 0.13
 
-    func sparklePath(centerX: CGFloat, centerY: CGFloat, outer: CGFloat, inner: CGFloat) -> CGPath {
-        let p = CGMutablePath()
-        let points = 8
-        for i in 0..<points {
-            let angle = CGFloat(i) * (.pi * 2 / CGFloat(points)) - .pi / 2
-            let r = (i % 2 == 0) ? outer : inner
-            let x = centerX + cos(angle) * r
-            let y = centerY + sin(angle) * r
-            if i == 0 { p.move(to: CGPoint(x: x, y: y)) }
-            else { p.addLine(to: CGPoint(x: x, y: y)) }
-        }
-        p.closeSubpath()
-        return p
-    }
-
-    // Outer glow
+    // --- Base / keyboard deck ---
+    let basePath = CGPath(roundedRect: baseRect, cornerWidth: baseH * 0.5, cornerHeight: baseH * 0.5, transform: nil)
     ctx.saveGState()
-    ctx.setShadow(offset: .zero, blur: size * 0.06,
-                  color: CGColor(red: 1, green: 0.85, blue: 0.2, alpha: 0.8))
-    ctx.setFillColor(CGColor(red: 1, green: 0.84, blue: 0.20, alpha: 1))
-    ctx.addPath(sparklePath(centerX: cx, centerY: cy, outer: r1, inner: r2))
+    ctx.setShadow(offset: CGSize(width: 0, height: -size * 0.008), blur: size * 0.028,
+                  color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.45))
+    ctx.addPath(basePath)
+    ctx.setFillColor(CGColor(red: 0.72, green: 0.75, blue: 0.79, alpha: 1))
     ctx.fillPath()
     ctx.restoreGState()
 
-    // Sparkle gradient fill on top for shading
     ctx.saveGState()
-    ctx.addPath(sparklePath(centerX: cx, centerY: cy, outer: r1, inner: r2))
-    ctx.clip()
-    let sparkleGrad = CGGradient(
-        colorsSpace: cs,
-        colors: [
-            CGColor(red: 1.0, green: 0.96, blue: 0.55, alpha: 1.0),
-            CGColor(red: 1.0, green: 0.78, blue: 0.10, alpha: 1.0)
-        ] as CFArray,
-        locations: [0, 1]
-    )!
-    ctx.drawLinearGradient(
-        sparkleGrad,
-        start: CGPoint(x: cx - r1, y: cy + r1),
-        end:   CGPoint(x: cx + r1, y: cy - r1),
-        options: []
-    )
+    ctx.addPath(basePath); ctx.clip()
+    ctx.drawLinearGradient(silverGrad(),
+                           start: CGPoint(x: baseRect.minX, y: baseRect.maxY),
+                           end:   CGPoint(x: baseRect.minX, y: baseRect.minY),
+                           options: [])
     ctx.restoreGState()
 
-    // Tiny secondary sparkles for polish (only on larger sizes)
-    if size >= 128 {
+    // Front-edge recess (the dip you open the lid from)
+    let notchW = baseW * 0.16, notchH = baseH * 0.46
+    let notch = CGRect(x: bounds.midX - notchW / 2, y: baseRect.minY + (baseH - notchH) / 2,
+                       width: notchW, height: notchH)
+    ctx.setFillColor(CGColor(red: 0.34, green: 0.37, blue: 0.41, alpha: 0.9))
+    ctx.addPath(CGPath(roundedRect: notch, cornerWidth: notchH / 2, cornerHeight: notchH / 2, transform: nil))
+    ctx.fillPath()
+
+    // --- Lid / screen frame ---
+    let lidPath = CGPath(roundedRect: lidRect, cornerWidth: lidCorner, cornerHeight: lidCorner, transform: nil)
+    ctx.saveGState()
+    ctx.setShadow(offset: CGSize(width: 0, height: -size * 0.01), blur: size * 0.03,
+                  color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.4))
+    ctx.addPath(lidPath)
+    ctx.setFillColor(CGColor(red: 0.74, green: 0.77, blue: 0.81, alpha: 1))
+    ctx.fillPath()
+    ctx.restoreGState()
+
+    ctx.saveGState()
+    ctx.addPath(lidPath); ctx.clip()
+    ctx.drawLinearGradient(silverGrad(),
+                           start: CGPoint(x: lidRect.minX, y: lidRect.maxY),
+                           end:   CGPoint(x: lidRect.maxX, y: lidRect.minY),
+                           options: [])
+    // aluminium sheen across the bezel
+    let sheen = CGGradient(colorsSpace: cs, colors: [
+        CGColor(red: 1, green: 1, blue: 1, alpha: 0.35),
+        CGColor(red: 1, green: 1, blue: 1, alpha: 0.0)
+    ] as CFArray, locations: [0, 1])!
+    ctx.drawLinearGradient(sheen,
+                           start: CGPoint(x: lidRect.minX, y: lidRect.maxY),
+                           end:   CGPoint(x: lidRect.minX, y: lidRect.midY),
+                           options: [])
+    ctx.restoreGState()
+
+    // --- Screen (inner glass) ---
+    let bezel = lidW * 0.06
+    let screenRect = lidRect.insetBy(dx: bezel, dy: bezel)
+    let screenCorner = lidCorner * 0.7
+    let screenPath = CGPath(roundedRect: screenRect, cornerWidth: screenCorner, cornerHeight: screenCorner, transform: nil)
+    ctx.saveGState()
+    ctx.addPath(screenPath); ctx.clip()
+    let screenGrad = CGGradient(colorsSpace: cs, colors: [
+        CGColor(red: 0.06, green: 0.13, blue: 0.11, alpha: 1),
+        CGColor(red: 0.02, green: 0.05, blue: 0.05, alpha: 1)
+    ] as CFArray, locations: [0, 1])!
+    ctx.drawLinearGradient(screenGrad,
+                           start: CGPoint(x: screenRect.minX, y: screenRect.maxY),
+                           end:   CGPoint(x: screenRect.maxX, y: screenRect.minY),
+                           options: [])
+    // accent glow blooming from the screen centre
+    let glow = CGGradient(colorsSpace: cs, colors: [
+        CGColor(red: 0.45, green: 0.95, blue: 0.62, alpha: 0.55),
+        CGColor(red: 0.45, green: 0.95, blue: 0.62, alpha: 0.0)
+    ] as CFArray, locations: [0, 1])!
+    ctx.drawRadialGradient(glow,
+                           startCenter: CGPoint(x: screenRect.midX, y: screenRect.midY),
+                           startRadius: 0,
+                           endCenter: CGPoint(x: screenRect.midX, y: screenRect.midY),
+                           endRadius: screenRect.width * 0.6,
+                           options: [])
+    ctx.restoreGState()
+
+    // --- Health ring on screen (skip tiny sizes for clarity) ---
+    if size >= 64 {
+        let ringR = min(screenRect.width, screenRect.height) * 0.30
+        let ringW = ringR * 0.24
+        let center = CGPoint(x: screenRect.midX, y: screenRect.midY)
+
         ctx.saveGState()
-        ctx.setFillColor(CGColor(red: 1, green: 0.95, blue: 0.6, alpha: 0.9))
-        let mini1 = sparklePath(
-            centerX: bounds.minX + bounds.width * 0.78,
-            centerY: bounds.maxY - bounds.height * 0.22,
-            outer: bounds.width * 0.07,
-            inner: bounds.width * 0.022
-        )
-        ctx.addPath(mini1); ctx.fillPath()
-        let mini2 = sparklePath(
-            centerX: bounds.minX + bounds.width * 0.22,
-            centerY: bounds.minY + bounds.height * 0.22,
-            outer: bounds.width * 0.05,
-            inner: bounds.width * 0.015
-        )
-        ctx.addPath(mini2); ctx.fillPath()
+        ctx.setLineWidth(ringW)
+        ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.16))
+        ctx.addArc(center: center, radius: ringR, startAngle: 0, endAngle: .pi * 2, clockwise: false)
+        ctx.strokePath()
+
+        ctx.setShadow(offset: .zero, blur: size * 0.018,
+                      color: CGColor(red: 0.45, green: 0.95, blue: 0.62, alpha: 0.9))
+        ctx.setStrokeColor(accent)
+        ctx.setLineCap(.round)
+        let start = CGFloat.pi / 2 // top
+        ctx.addArc(center: center, radius: ringR, startAngle: start,
+                   endAngle: start - .pi * 2 * 0.78, clockwise: true)
+        ctx.strokePath()
         ctx.restoreGState()
     }
 
-    // Inner top-edge highlight (glossy rim)
+    // Inner top-edge highlight (glossy squircle rim)
     ctx.saveGState()
     let rim = CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
     ctx.addPath(rim)
@@ -157,7 +217,7 @@ func drawIcon(size: CGFloat) -> CGImage {
     ctx.strokePath()
     ctx.restoreGState()
 
-    ctx.restoreGState() // pop clip
+    ctx.restoreGState() // pop squircle clip
 
     return ctx.makeImage()!
 }

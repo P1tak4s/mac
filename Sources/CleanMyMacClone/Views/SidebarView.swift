@@ -71,17 +71,17 @@ struct SidebarView: View {
                             startPoint: .top, endPoint: .bottom
                         )
                     )
-                Image(systemName: "sparkles")
+                Image(systemName: "laptopcomputer")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(.black.opacity(0.85))
             }
             .frame(width: 26, height: 26)
 
             VStack(alignment: .leading, spacing: 0) {
-                Text("CleanMyMac")
+                Text("Mac CleanUP")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(.white)
-                Text("Clone")
+                Text("Disk Optimizer")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.white.opacity(0.5))
             }
