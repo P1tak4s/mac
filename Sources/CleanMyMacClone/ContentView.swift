@@ -98,12 +98,14 @@ struct SidebarView: View {
     private var brand: some View {
         HStack(spacing: 10) {
             ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Gradients.accentTeal)
-                Image(systemName: "circle.hexagongrid.fill")
-                    .font(.system(size: 14, weight: .bold)).foregroundStyle(Palette.bgBase)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(LinearGradient(colors: [Palette.purple, Palette.teal],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                Image(systemName: "sparkles")
+                    .font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
             }
             .frame(width: 28, height: 28)
-            .shadow(color: Palette.teal.opacity(0.4), radius: 6, y: 2)
+            .shadow(color: Palette.purple.opacity(0.4), radius: 6, y: 2)
             VStack(alignment: .leading, spacing: 0) {
                 Text("Mac CleanUP").font(.auraHeadline).foregroundStyle(Palette.textPrimary)
                 Text("Disk Optimizer").font(.auraCaption).foregroundStyle(Palette.textTertiary)

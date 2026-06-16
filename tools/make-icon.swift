@@ -1,10 +1,10 @@
 #!/usr/bin/env swift
-// Generates AppIcon.iconset/ — the DiskAura app icon — at every size macOS expects.
+// Generates AppIcon.iconset/ — the Mac CleanUP app icon — at every size macOS expects.
 //   swift tools/make-icon.swift && iconutil -c icns AppIcon.iconset -o AppIcon.icns
 //
-// The mark: a graphite-navy squircle carrying the same teal→purple "aura", with a
-// glowing storage ring (teal sweeping into purple) and a soft core bloom. Original,
-// data-driven, and unmistakably not a laptop / not CleanMyMac.
+// The mark: a vibrant glossy squircle (indigo → violet → teal) carrying a bright
+// "clean shine" sparkle (a big 4-point star + a small companion), echoing the
+// in-app Smart-Scan sparkles. Premium, energetic, original — and not a laptop.
 
 import Foundation
 import CoreGraphics
@@ -16,8 +16,19 @@ let outDir = URL(fileURLWithPath: "AppIcon.iconset")
 try? FileManager.default.removeItem(at: outDir)
 try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 
-let teal   = CGColor(red: 0.176, green: 0.831, blue: 0.749, alpha: 1)
-let purple = CGColor(red: 0.545, green: 0.498, blue: 0.961, alpha: 1)
+/// 4-point sparkle (needle-armed star) centered at `c`.
+func sparkle(_ c: CGPoint, outer: CGFloat, inner: CGFloat, rotation: CGFloat = .pi / 2) -> CGPath {
+    let path = CGMutablePath()
+    let points = 4, total = 8
+    for i in 0..<total {
+        let r = (i % 2 == 0) ? outer : inner
+        let a = rotation + CGFloat(i) * .pi / CGFloat(points)
+        let p = CGPoint(x: c.x + cos(a) * r, y: c.y + sin(a) * r)
+        if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
+    }
+    path.closeSubpath()
+    return path
+}
 
 func drawIcon(size: CGFloat) -> CGImage {
     let s = Int(size)
@@ -32,9 +43,9 @@ func drawIcon(size: CGFloat) -> CGImage {
 
     // Squircle drop shadow
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -size * 0.012), blur: size * 0.04,
+    ctx.setShadow(offset: CGSize(width: 0, height: -size * 0.012), blur: size * 0.045,
                   color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.5))
-    ctx.setFillColor(CGColor(red: 0.039, green: 0.047, blue: 0.071, alpha: 1))
+    ctx.setFillColor(CGColor(red: 0.15, green: 0.10, blue: 0.30, alpha: 1))
     ctx.addPath(CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil))
     ctx.fillPath()
     ctx.restoreGState()
@@ -43,65 +54,63 @@ func drawIcon(size: CGFloat) -> CGImage {
     ctx.addPath(CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil))
     ctx.clip()
 
-    // Graphite-navy base gradient
+    // Vibrant diagonal gradient: indigo → violet → teal
     let bg = CGGradient(colorsSpace: cs, colors: [
-        CGColor(red: 0.071, green: 0.082, blue: 0.122, alpha: 1),
-        CGColor(red: 0.027, green: 0.031, blue: 0.051, alpha: 1)
-    ] as CFArray, locations: [0, 1])!
+        CGColor(red: 0.33, green: 0.18, blue: 0.74, alpha: 1),  // indigo (top-left)
+        CGColor(red: 0.55, green: 0.30, blue: 0.93, alpha: 1),  // violet
+        CGColor(red: 0.20, green: 0.78, blue: 0.74, alpha: 1)   // teal (bottom-right)
+    ] as CFArray, locations: [0, 0.55, 1])!
     ctx.drawLinearGradient(bg, start: CGPoint(x: bounds.minX, y: bounds.maxY),
                            end: CGPoint(x: bounds.maxX, y: bounds.minY), options: [])
 
-    // Teal bloom (top-left) + purple bloom (bottom-right) — the aura
-    func bloom(_ c: CGColor, _ p: CGPoint, _ r: CGFloat, _ a: CGFloat) {
-        let g = CGGradient(colorsSpace: cs, colors: [
-            c.copy(alpha: a)!, c.copy(alpha: 0)!] as CFArray, locations: [0, 1])!
-        ctx.drawRadialGradient(g, startCenter: p, startRadius: 0, endCenter: p, endRadius: r, options: [])
-    }
-    bloom(teal, CGPoint(x: bounds.minX + bounds.width * 0.22, y: bounds.maxY - bounds.height * 0.20), bounds.width * 0.7, 0.30)
-    bloom(purple, CGPoint(x: bounds.maxX - bounds.width * 0.18, y: bounds.minY + bounds.height * 0.18), bounds.width * 0.7, 0.28)
+    // Top-left gloss highlight
+    let gloss = CGGradient(colorsSpace: cs, colors: [
+        CGColor(red: 1, green: 1, blue: 1, alpha: 0.22), CGColor(red: 1, green: 1, blue: 1, alpha: 0)
+    ] as CFArray, locations: [0, 1])!
+    ctx.drawRadialGradient(gloss,
+                           startCenter: CGPoint(x: bounds.minX + bounds.width * 0.28, y: bounds.maxY - bounds.height * 0.22),
+                           startRadius: 0,
+                           endCenter: CGPoint(x: bounds.minX + bounds.width * 0.28, y: bounds.maxY - bounds.height * 0.22),
+                           endRadius: bounds.width * 0.7, options: [])
 
-    // The aura ring
-    let center = CGPoint(x: bounds.midX, y: bounds.midY)
-    let ringR = bounds.width * 0.27
-    let ringW = ringR * 0.36
+    let center = CGPoint(x: bounds.midX - bounds.width * 0.04, y: bounds.midY - bounds.height * 0.03)
+    let bigOuter = bounds.width * 0.30
+    let bigInner = bigOuter * 0.14
 
-    // track
-    ctx.setLineWidth(ringW)
-    ctx.setLineCap(.round)
-    ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.10))
-    ctx.addArc(center: center, radius: ringR, startAngle: 0, endAngle: .pi * 2, clockwise: false)
-    ctx.strokePath()
-
-    // teal sweep (top, clockwise ~0.60 turn) with glow
-    let top = CGFloat.pi / 2
+    // Sparkle glow
     ctx.saveGState()
-    ctx.setShadow(offset: .zero, blur: size * 0.02, color: teal.copy(alpha: 0.9)!)
-    ctx.setStrokeColor(teal)
-    ctx.addArc(center: center, radius: ringR, startAngle: top, endAngle: top - .pi * 2 * 0.60, clockwise: true)
-    ctx.strokePath()
+    ctx.setShadow(offset: .zero, blur: size * 0.05, color: CGColor(red: 0.7, green: 0.95, blue: 1.0, alpha: 0.9))
+    ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+    ctx.addPath(sparkle(center, outer: bigOuter, inner: bigInner))
+    ctx.fillPath()
     ctx.restoreGState()
 
-    // purple continuation (~0.20 turn) with glow
+    // Big sparkle with white→light gradient (gloss)
     ctx.saveGState()
-    ctx.setShadow(offset: .zero, blur: size * 0.02, color: purple.copy(alpha: 0.9)!)
-    ctx.setStrokeColor(purple)
-    ctx.addArc(center: center, radius: ringR,
-               startAngle: top - .pi * 2 * 0.60, endAngle: top - .pi * 2 * 0.80, clockwise: true)
-    ctx.strokePath()
+    ctx.addPath(sparkle(center, outer: bigOuter, inner: bigInner))
+    ctx.clip()
+    let shine = CGGradient(colorsSpace: cs, colors: [
+        CGColor(red: 1, green: 1, blue: 1, alpha: 1),
+        CGColor(red: 0.86, green: 0.95, blue: 1.0, alpha: 1)
+    ] as CFArray, locations: [0, 1])!
+    ctx.drawLinearGradient(shine,
+                           start: CGPoint(x: center.x, y: center.y + bigOuter),
+                           end: CGPoint(x: center.x, y: center.y - bigOuter), options: [])
     ctx.restoreGState()
 
-    // core bloom
-    if size >= 64 {
-        bloom(teal, center, ringR * 0.9, 0.22)
-        ctx.setFillColor(teal.copy(alpha: 0.9)!)
-        let dot = ringR * 0.16
-        ctx.addEllipse(in: CGRect(x: center.x - dot, y: center.y - dot, width: dot * 2, height: dot * 2))
-        ctx.fillPath()
-    }
+    // Small companion sparkle (upper-right)
+    let small = CGPoint(x: bounds.midX + bounds.width * 0.20, y: bounds.midY + bounds.height * 0.20)
+    let smOuter = bounds.width * 0.10
+    ctx.saveGState()
+    ctx.setShadow(offset: .zero, blur: size * 0.025, color: CGColor(red: 0.7, green: 0.95, blue: 1.0, alpha: 0.8))
+    ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.96))
+    ctx.addPath(sparkle(small, outer: smOuter, inner: smOuter * 0.16))
+    ctx.fillPath()
+    ctx.restoreGState()
 
-    // glossy rim
+    // Glossy rim
     ctx.addPath(CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil))
-    ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.16))
+    ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.18))
     ctx.setLineWidth(size * 0.006)
     ctx.strokePath()
 
