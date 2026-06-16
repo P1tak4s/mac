@@ -92,27 +92,27 @@ enum JunkCategoryKind: String, CaseIterable, Identifiable, Hashable {
     /// Accent color used for the sidebar dot and the card highlight.
     var tint: Color {
         switch self {
-        // All tints stay inside the locked teal→periwinkle→purple→slate ramp (no rainbow).
-        case .systemJunk:        return Palette.cat[4]
-        case .userCache:         return Palette.cat[0]
-        case .browserCache:      return Palette.cat[2]
-        case .logs:              return Palette.cat[4]
-        case .tempFiles:         return Palette.cat[5]
-        case .downloads:         return Palette.cat[2]
-        case .trash:             return Palette.cat[5]
-        case .xcode:             return Palette.cat[1]
-        case .developerJunk:     return Palette.cat[0]
-        case .largeOld:          return Palette.cat[3]
-        case .installers:        return Palette.cat[1]
-        case .iosBackups:        return Palette.cat[2]
-        case .launchAgents:      return Palette.cat[4]
-        case .loginItems:        return Palette.cat[4]
-        case .installedApps:     return Palette.cat[0]
-        case .unusedApps:        return Palette.cat[3]
-        case .largeFolders:      return Palette.cat[3]
-        case .cloudFiles:        return Palette.cat[1]
-        case .nodeModules:       return Palette.cat[5]
-        case .simulatorRuntimes: return Palette.cat[1]
+        // Vibrant, distinct per-category tints (the warmer colorful palette).
+        case .systemJunk:        return Color(red: 0.40, green: 0.90, blue: 0.55)
+        case .userCache:         return Color(red: 0.36, green: 0.84, blue: 0.70)
+        case .browserCache:      return Color(red: 0.36, green: 0.74, blue: 0.98)
+        case .logs:              return Color(red: 0.42, green: 0.78, blue: 0.95)
+        case .tempFiles:         return Color(red: 0.55, green: 0.62, blue: 0.98)
+        case .downloads:         return Color(red: 0.74, green: 0.40, blue: 0.97)
+        case .trash:             return Color(red: 0.98, green: 0.55, blue: 0.30)
+        case .xcode:             return Color(red: 0.45, green: 0.72, blue: 1.00)
+        case .developerJunk:     return Color(red: 0.20, green: 0.80, blue: 0.74)
+        case .largeOld:          return Color(red: 0.78, green: 0.50, blue: 0.98)
+        case .installers:        return Color(red: 0.95, green: 0.62, blue: 0.42)
+        case .iosBackups:        return Color(red: 0.55, green: 0.62, blue: 0.98)
+        case .launchAgents:      return Color(red: 0.96, green: 0.42, blue: 0.65)
+        case .loginItems:        return Color(red: 1.00, green: 0.62, blue: 0.30)
+        case .installedApps:     return Color(red: 0.42, green: 0.62, blue: 1.00)
+        case .unusedApps:        return Color(red: 0.98, green: 0.70, blue: 0.36)
+        case .largeFolders:      return Color(red: 0.62, green: 0.45, blue: 0.98)
+        case .cloudFiles:        return Color(red: 0.42, green: 0.78, blue: 0.95)
+        case .nodeModules:       return Color(red: 0.55, green: 0.78, blue: 0.35)
+        case .simulatorRuntimes: return Color(red: 0.30, green: 0.70, blue: 0.95)
         }
     }
 

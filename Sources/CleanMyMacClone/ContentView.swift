@@ -12,7 +12,7 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
-            AuraBackground()
+            background
             HStack(spacing: 0) {
                 SidebarView(route: $route, scanner: scanner, metrics: metrics)
                     .frame(width: Layout.sidebarWidth)
@@ -24,6 +24,7 @@ struct ContentView: View {
                 }
             }
         }
+        .environment(\.routeAccent, route.accent)
         .preferredColorScheme(settings.colorScheme)
         .task { metrics.start() }
         .onChange(of: route) { _ in search = "" }
@@ -32,6 +33,17 @@ struct ContentView: View {
                 CleanSummaryView(outcome: outcome) { scanner.showCleanSummary = false }
             }
         }
+    }
+
+    // Colorful per-section background — each route its own gradient + accent blooms.
+    private var background: some View {
+        ZStack {
+            LinearGradient(colors: route.gradientColors, startPoint: .topLeading, endPoint: .bottomTrailing)
+            RadialGradient(colors: [route.accent.opacity(0.26), .clear], center: .topTrailing, startRadius: 60, endRadius: 780)
+            RadialGradient(colors: [route.accent.opacity(0.16), .clear], center: .bottomLeading, startRadius: 40, endRadius: 620)
+        }
+        .ignoresSafeArea()
+        .animation(.easeInOut(duration: 0.4), value: route)
     }
 
     @ViewBuilder
@@ -138,16 +150,23 @@ private struct SidebarItem: View {
             HStack(spacing: 10) {
                 ZStack {
                     if isActive {
-                        Capsule().fill(Palette.teal).frame(width: 2, height: 16)
+                        Capsule().fill(route.accent).frame(width: 2, height: 16)
                             .matchedGeometryEffect(id: "active", in: namespace)
                     }
                 }
                 .frame(width: 2)
 
-                Image(systemName: route.icon)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(isActive ? Palette.teal : (hover ? Palette.textPrimary : Palette.textSecondary))
-                    .frame(width: 18)
+                ZStack {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(LinearGradient(colors: [route.accent.opacity(isActive ? 0.95 : 0.7),
+                                                      route.accent.opacity(isActive ? 0.55 : 0.42)],
+                                             startPoint: .top, endPoint: .bottom))
+                    Image(systemName: route.icon).font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                }
+                .frame(width: 22, height: 22)
+                .shadow(color: route.accent.opacity(isActive ? 0.45 : 0), radius: 4, y: 1)
+                .opacity(isActive || hover ? 1 : 0.85)
+
                 Text(route.title)
                     .font(.auraCallout).fontWeight(isActive ? .semibold : .medium)
                     .foregroundStyle(isActive || hover ? Palette.textPrimary : Palette.textSecondary)

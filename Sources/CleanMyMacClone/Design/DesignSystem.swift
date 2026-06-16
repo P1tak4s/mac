@@ -46,6 +46,16 @@ enum Palette {
     static func category(_ index: Int) -> Color { cat[index % cat.count] }
 }
 
+// MARK: - Per-section accent (drives the colorful theme through the environment)
+
+private struct RouteAccentKey: EnvironmentKey { static let defaultValue: Color = Palette.teal }
+extension EnvironmentValues {
+    var routeAccent: Color {
+        get { self[RouteAccentKey.self] }
+        set { self[RouteAccentKey.self] = newValue }
+    }
+}
+
 // MARK: - Gradients
 
 enum Gradients {
@@ -102,10 +112,10 @@ enum Space {
     static let xxl: CGFloat = 48
 }
 enum Radius {
-    static let chip:   CGFloat = 6
-    static let button: CGFloat = 9
-    static let card:   CGFloat = 14
-    static let hero:   CGFloat = 20
+    static let chip:   CGFloat = 8
+    static let button: CGFloat = 10
+    static let card:   CGFloat = 18
+    static let hero:   CGFloat = 24
     static let pill:   CGFloat = 999
 }
 enum Layout {
@@ -133,26 +143,30 @@ struct GlassBackground: View {
     var cornerRadius: CGFloat = Radius.card
     var active: Bool = false
     var hover: Bool = false
+    @Environment(\.routeAccent) private var accent
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         ZStack {
             shape.fill(Palette.surface)
             shape.fill(hover ? Palette.glassFillHi : Palette.glassFill)
+            // Faint per-section accent wash — the colorful theme bleeds through the glass.
+            shape.fill(LinearGradient(colors: [accent.opacity(hover ? 0.20 : 0.13), accent.opacity(0.02)],
+                                      startPoint: .topLeading, endPoint: .bottomTrailing))
+            // Glossy top sheen, lit from above.
             shape
-                .fill(LinearGradient(colors: [Color.white.opacity(0.06), .clear],
-                                     startPoint: .top, endPoint: .bottom))
+                .fill(LinearGradient(colors: [Color.white.opacity(0.12), .clear], startPoint: .top, endPoint: .bottom))
                 .blendMode(.plusLighter)
                 .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .center))
         }
         .overlay(
             shape.strokeBorder(
-                LinearGradient(colors: [hover ? Color.white.opacity(0.22) : Palette.hairline, Palette.hairlineDim],
+                LinearGradient(colors: [hover ? Color.white.opacity(0.28) : Palette.hairline, Palette.hairlineDim],
                                startPoint: .top, endPoint: .bottom),
                 lineWidth: 1)
         )
         .overlay(
-            shape.strokeBorder(Palette.teal.opacity(active ? 0.45 : 0), lineWidth: 1)
+            shape.strokeBorder(accent.opacity(active ? 0.55 : 0), lineWidth: 1)
         )
     }
 }
@@ -236,6 +250,7 @@ struct AuraButton: View {
     let action: () -> Void
     @State private var hover = false
     @State private var pressed = false
+    @Environment(\.routeAccent) private var accent
 
     var body: some View {
         Button(action: action) {
@@ -263,7 +278,7 @@ struct AuraButton: View {
 
     @ViewBuilder private var background: some View {
         switch style {
-        case .primary: Gradients.accentTeal
+        case .primary: LinearGradient(colors: [accent, accent.opacity(0.76)], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .ai:      Gradients.accentPurple
         case .secondary: Palette.glassFill
         case .destructive: hover ? Palette.danger.opacity(0.12) : Color.clear
@@ -291,7 +306,7 @@ struct AuraButton: View {
     }
     private var shadowColor: Color {
         switch style {
-        case .primary: return Palette.teal.opacity(0.30)
+        case .primary: return accent.opacity(0.38)
         case .ai: return Palette.purple.opacity(0.30)
         default: return .clear
         }

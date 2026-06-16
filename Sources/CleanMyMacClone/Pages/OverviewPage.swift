@@ -6,6 +6,7 @@ struct OverviewPage: View {
     @ObservedObject var overview: OverviewViewModel
     @ObservedObject var metrics: MetricsViewModel
     @Binding var route: AppRoute
+    @Environment(\.routeAccent) private var accent
 
     private let cleanupKinds = ScannerViewModel.cleanupKinds
 
@@ -18,7 +19,7 @@ struct OverviewPage: View {
 
     var body: some View {
         PageScroll {
-            greeting
+            heroBand
             statRow
             HStack(alignment: .top, spacing: Space.lg) {
                 storageCard.frame(maxWidth: .infinity)
@@ -38,24 +39,40 @@ struct OverviewPage: View {
 
     // MARK: Greeting + quick actions
 
-    private var greeting: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 4) {
+    private var heroBand: some View {
+        HStack(alignment: .center, spacing: Space.lg) {
+            MacBookHeroView(accent: accent,
+                            screenIcon: "internaldrive.fill",
+                            screenGradient: AppRoute.overview.gradientColors,
+                            progress: overview.disk.usedFraction,
+                            size: 230)
+                .frame(width: 230, height: 200)
+
+            VStack(alignment: .leading, spacing: Space.sm) {
                 Text("\(timeGreeting), \(firstName)")
                     .font(.auraLargeTitle).tracking(-0.4).foregroundStyle(Palette.textPrimary)
-                Text("System Health Summary")
+                Text("System Health Summary · \(overview.disk.summary)")
                     .font(.auraBody).foregroundStyle(Palette.textSecondary)
+                HStack(spacing: Space.sm) {
+                    AuraButton(title: "Review Clutter", icon: "internaldrive", style: .secondary) { route = .storage }
+                    AuraButton(title: "Manage Apps", icon: "square.grid.2x2", style: .secondary) { route = .applications }
+                }
+                .padding(.top, 4)
             }
-            Spacer()
-            HStack(spacing: Space.sm) {
-                AuraButton(title: "Smart Scan", icon: "sparkles", style: .primary) {
+
+            Spacer(minLength: 0)
+
+            VStack(spacing: Space.sm) {
+                ScanRoundButton(accent: accent, isScanning: scanner.isScanning, enabled: !scanner.isScanning) {
                     route = .cleanup
                     Task { await scanner.startScan(kinds: cleanupKinds) }
                 }
-                AuraButton(title: "Review Clutter", icon: "internaldrive", style: .secondary) { route = .storage }
-                AuraButton(title: "Manage Apps", icon: "square.grid.2x2", style: .secondary) { route = .applications }
+                Text(scanner.isScanning ? "Scanning…" : "Smart Scan")
+                    .font(.auraCallout).foregroundStyle(Palette.textSecondary)
             }
         }
+        .padding(Space.lg)
+        .glassCard(cornerRadius: Radius.hero)
     }
 
     // MARK: Stat row
@@ -217,5 +234,41 @@ struct OverviewPage: View {
     private var firstName: String {
         let full = NSFullUserName().split(separator: " ").first.map(String.init) ?? ""
         return full.isEmpty ? "Petras" : full
+    }
+}
+
+// MARK: - Big round Scan button (the hero affordance from the old UI)
+
+struct ScanRoundButton: View {
+    let accent: Color
+    let isScanning: Bool
+    let enabled: Bool
+    let onTap: () -> Void
+    @State private var pulse = false
+
+    var body: some View {
+        Button(action: onTap) {
+            ZStack {
+                Circle().fill(RadialGradient(
+                    colors: enabled ? [accent, accent.opacity(0.55)] : [Color.white.opacity(0.10), Color.white.opacity(0.04)],
+                    center: .center, startRadius: 6, endRadius: 80))
+                Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.55), .white.opacity(0.08)],
+                                                     startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2)
+                if isScanning {
+                    ProgressView().controlSize(.large).tint(.white)
+                } else {
+                    VStack(spacing: 2) {
+                        Image(systemName: "sparkles").font(.system(size: 22, weight: .bold))
+                        Text("Scan").font(.system(size: 14, weight: .bold))
+                    }
+                    .foregroundStyle(.white)
+                }
+            }
+            .frame(width: 120, height: 120)
+            .shadow(color: enabled ? accent.opacity(0.55) : .clear, radius: pulse ? 34 : 20, y: 4)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .onAppear { withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) { pulse = true } }
     }
 }
