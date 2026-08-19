@@ -12,3 +12,6 @@ AppIcon.iconset/
 # macOS
 .DS_Store
 *.swp
+
+# Release artifacts (uploaded to GitHub Releases)
+*.zip

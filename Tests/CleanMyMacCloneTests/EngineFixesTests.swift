@@ -28,7 +28,7 @@ final class EngineFixesTests: XCTestCase {
         try fm.createDirectory(at: macos, withIntermediateDirectories: true)
         try write(64 * 1024, to: macos.appendingPathComponent("Fake"))   // 64 KB inside the package
 
-        let size = await FileScanner.shared.directorySize(at: app)
+        let size = FileScanner.shared.directorySize(at: app)
         XCTAssertGreaterThanOrEqual(size, 64 * 1024, "package contents must be counted, not skipped")
     }
 
@@ -40,7 +40,7 @@ final class EngineFixesTests: XCTestCase {
         try write(64 * 1024, to: real)
         try fm.createSymbolicLink(at: root.appendingPathComponent("link.bin"), withDestinationURL: real)
 
-        let size = await FileScanner.shared.directorySize(at: root)
+        let size = FileScanner.shared.directorySize(at: root)
         // Only the real file counts (~64 KB), not the symlink target again.
         XCTAssertGreaterThanOrEqual(size, 64 * 1024)
         XCTAssertLessThan(size, 128 * 1024, "symlink target must not be double-counted")
@@ -54,7 +54,7 @@ final class EngineFixesTests: XCTestCase {
         try write(80 * 1024, to: a)
         try fm.linkItem(at: a, to: root.appendingPathComponent("b.bin"))   // hard link, same inode
 
-        let size = await FileScanner.shared.directorySize(at: root)
+        let size = FileScanner.shared.directorySize(at: root)
         XCTAssertGreaterThanOrEqual(size, 80 * 1024)
         XCTAssertLessThan(size, 160 * 1024, "hard-linked file must be counted once")
     }
@@ -64,7 +64,7 @@ final class EngineFixesTests: XCTestCase {
     func testDirectorySizeIncludesHiddenFiles() async throws {
         let root = try tempDir(); defer { try? fm.removeItem(at: root) }
         try write(48 * 1024, to: root.appendingPathComponent(".hidden.bin"))
-        let size = await FileScanner.shared.directorySize(at: root)
+        let size = FileScanner.shared.directorySize(at: root)
         XCTAssertGreaterThanOrEqual(size, 48 * 1024)
     }
 
@@ -73,7 +73,7 @@ final class EngineFixesTests: XCTestCase {
         try write(20 * 1024, to: root.appendingPathComponent(".DS_Store"))
         try write(20 * 1024, to: root.appendingPathComponent("visible.log"))
 
-        let items = await FileScanner.shared.scanDirectories(["\(root.path)/*"])
+        let items = FileScanner.shared.scanDirectories(["\(root.path)/*"])
         let names = Set(items.map { $0.url.lastPathComponent })
         XCTAssertTrue(names.contains(".DS_Store"), "hidden dot-files must be discovered")
         XCTAssertTrue(names.contains("visible.log"))
@@ -124,10 +124,46 @@ final class EngineFixesTests: XCTestCase {
     // MARK: Simulator detection runs without crashing and is internally consistent
 
     func testSimulatorScanConsistent() async {
-        let items = await FileScanner.shared.scanSimulatorRuntimes()
+        let items = FileScanner.shared.scanSimulatorRuntimes()
         for item in items {
             XCTAssertNotNil(item.simctlID)
             XCTAssertGreaterThan(item.size, 0)
         }
+    }
+
+    // MARK: Traversal pruning — dependency trees must not be walked or reported
+
+    func testFindLargeFilesPrunesNoiseDirectories() throws {
+        let root = try tempDir(); defer { try? fm.removeItem(at: root) }
+
+        // A big file buried in a dependency tree, and one the user actually owns.
+        let noise = root.appendingPathComponent("project/node_modules/pkg")
+        try fm.createDirectory(at: noise, withIntermediateDirectories: true)
+        try write(2 * 1024 * 1024, to: noise.appendingPathComponent("blob.bin"))
+        try write(2 * 1024 * 1024, to: root.appendingPathComponent("holiday.mov"))
+
+        let items = FileScanner.shared.findLargeFiles(in: root, minSize: 1024 * 1024, limit: 50)
+        let names = Set(items.map { $0.url.lastPathComponent })
+
+        XCTAssertTrue(names.contains("holiday.mov"), "a real user file must still be found")
+        XCTAssertFalse(names.contains("blob.bin"), "node_modules must be pruned, not reported")
+    }
+
+    func testFindLargeFilesHonoursExcludedRoots() throws {
+        let root = try tempDir(); defer { try? fm.removeItem(at: root) }
+
+        let owned = root.appendingPathComponent("Caches")           // "another category owns this"
+        try fm.createDirectory(at: owned, withIntermediateDirectories: true)
+        try write(2 * 1024 * 1024, to: owned.appendingPathComponent("cached.bin"))
+        try write(2 * 1024 * 1024, to: root.appendingPathComponent("keep.bin"))
+
+        let items = FileScanner.shared.findLargeFiles(
+            in: root, minSize: 1024 * 1024, limit: 50, excludedRoots: [owned]
+        )
+        let names = Set(items.map { $0.url.lastPathComponent })
+
+        XCTAssertTrue(names.contains("keep.bin"))
+        XCTAssertFalse(names.contains("cached.bin"),
+                       "excluded subtree must not be double-counted here")
     }
 }

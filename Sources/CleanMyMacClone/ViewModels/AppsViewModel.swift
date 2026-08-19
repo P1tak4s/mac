@@ -49,7 +49,9 @@ final class AppsViewModel: ObservableObject {
         guard !isLoading else { return }
         isLoading = true
         let list = await Task.detached(priority: .userInitiated) { AppManager.list() }.value
-        let startup = await FileScanner.shared.scanLoginItems()
+        let startup = await Task.detached(priority: .userInitiated) {
+            FileScanner.shared.scanLoginItems()
+        }.value
         apps = list
         startupItems = startup
         isLoading = false

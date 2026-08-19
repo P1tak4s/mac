@@ -18,7 +18,7 @@ final class ScannerSafetyTests: XCTestCase {
         try Data(repeating: 0x1, count: 2048).write(to: cacheDir.appendingPathComponent("fontcache.bin"))
         try Data(repeating: 0x2, count: 2048).write(to: cacheDir.appendingPathComponent("Cookies"))
 
-        let items = await FileScanner.shared.scanDirectories(["\(cacheDir.path)/*"])
+        let items = FileScanner.shared.scanDirectories(["\(cacheDir.path)/*"])
 
         let names = items.map { $0.url.lastPathComponent }
         XCTAssertTrue(names.contains("fontcache.bin"), "cache file should be listed")
@@ -38,7 +38,7 @@ final class ScannerSafetyTests: XCTestCase {
         defer { try? fm.removeItem(at: dir) }
         try Data(repeating: 0x3, count: 4096).write(to: dir.appendingPathComponent("blob.cache"))
 
-        let items = await FileScanner.shared.scanDirectories(["\(dir.path)/*"], safety: .safe)
+        let items = FileScanner.shared.scanDirectories(["\(dir.path)/*"], safety: .safe)
         XCTAssertEqual(items.count, 1)
         XCTAssertTrue(items.first?.selected ?? false, "safe cache items should default to selected")
         XCTAssertEqual(items.first?.safety, .safe)
@@ -46,7 +46,7 @@ final class ScannerSafetyTests: XCTestCase {
 
     func testBrowserCacheScanReturnsOnlyCacheLocations() async {
         // Whatever it finds on this machine, none of it may be a protected/profile path.
-        let items = await FileScanner.shared.scanBrowserCaches()
+        let items = FileScanner.shared.scanBrowserCaches()
         for item in items {
             XCTAssertTrue(item.url.path.contains("/Library/Caches/"),
                           "browser scan returned a non-cache path: \(item.url.path)")

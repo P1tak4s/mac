@@ -18,7 +18,9 @@ final class OverviewViewModel: ObservableObject {
 
         let slices = await Task.detached(priority: .userInitiated) { StorageAnalyzer.breakdown() }.value
         let apps = await Task.detached(priority: .userInitiated) { AppManager.list() }.value
-        let folders = await FileScanner.shared.scanLargeFolders(minSize: 200 * 1024 * 1024, limit: 6)
+        let folders = await Task.detached(priority: .userInitiated) {
+            FileScanner.shared.scanLargeFolders(minSize: 200 * 1024 * 1024, limit: 6)
+        }.value
 
         self.slices = slices
         self.largestApps = Array(apps.prefix(6))
