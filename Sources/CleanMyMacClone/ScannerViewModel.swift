@@ -58,7 +58,7 @@ final class ScannerViewModel: ObservableObject {
     ]
     /// Categories shown on the Storage / clutter page.
     static let clutterKinds: [JunkCategoryKind] = [
-        .largeOld, .installers, .nodeModules, .iosBackups, .largeFolders
+        .largeOld, .installers, .nodeModules, .iosBackups, .largeFolders, .simulatorRuntimes
     ]
 
     init() {

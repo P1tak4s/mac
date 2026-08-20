@@ -166,4 +166,38 @@ final class EngineFixesTests: XCTestCase {
         XCTAssertFalse(names.contains("cached.bin"),
                        "excluded subtree must not be double-counted here")
     }
+
+    // MARK: Category wiring — a category nothing scans is dead code
+
+    /// `beginScan` is only ever called with `cleanupKinds` or `clutterKinds`, so a
+    /// kind missing from both never runs no matter how complete its scan and clean
+    /// code is. Simulator Runtimes sat like that: fully implemented, never scanned,
+    /// hiding 8 GB. This pins the remaining gaps so a new one can't appear silently.
+    @MainActor
+    func testNoNewOrphanedCategories() {
+        // Reachable through their own pages rather than the category lists.
+        let handledByOtherPages: Set<JunkCategoryKind> = [
+            .loginItems, .installedApps, .launchAgents
+        ]
+        // Known gaps: scan + clean logic exists, but no page scans them yet.
+        let knownGaps: Set<JunkCategoryKind> = [.cloudFiles, .unusedApps]
+
+        let wired = Set(ScannerViewModel.cleanupKinds + ScannerViewModel.clutterKinds)
+        let orphans = Set(JunkCategoryKind.allCases)
+            .subtracting(wired)
+            .subtracting(handledByOtherPages)
+            .subtracting(knownGaps)
+
+        XCTAssertTrue(
+            orphans.isEmpty,
+            "these categories can scan and clean but no page ever scans them: "
+                + orphans.map(\.rawValue).sorted().joined(separator: ", ")
+        )
+    }
+
+    @MainActor
+    func testSimulatorRuntimesIsScannedByTheStoragePage() {
+        XCTAssertTrue(ScannerViewModel.clutterKinds.contains(.simulatorRuntimes),
+                      "Simulator Runtimes must be reachable, it is usually the largest single win")
+    }
 }
