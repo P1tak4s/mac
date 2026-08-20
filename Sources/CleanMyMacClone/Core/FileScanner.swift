@@ -5,7 +5,11 @@ import Darwin
 /// file (that lives in `Cleaner`). Every item it returns has already been filtered
 /// through `SafetyRules`, so a hard-protected path can never appear in results, and
 /// `.review` / protected items are returned unselected.
-actor FileScanner {
+/// Scans are pure reads and the work is overwhelmingly I/O *wait*, not CPU, so
+/// they must be able to overlap — serialising them behind actor isolation left the
+/// disk idle between categories. This is therefore a plain class whose only mutable
+/// state (the skip bookkeeping below) is guarded by a lock.
+final class FileScanner: @unchecked Sendable {
     static let shared = FileScanner()
 
     private let fileManager = FileManager.default
@@ -16,19 +20,62 @@ actor FileScanner {
         .isSymbolicLinkKey
     ]
 
+    /// Directory names that are pure traversal noise: they hold the overwhelming
+    /// majority of a developer machine's inode count but never contain a personal
+    /// file worth reviewing. Skipping them is what turns the home-directory walk
+    /// from minutes into seconds, and it stops `maxScanned` being burnt on
+    /// dependency trees before the walk ever reaches the user's real large files.
+    ///
+    /// Deliberately conservative — build *outputs* (`target`, `dist`, `.build`)
+    /// are NOT listed, because a multi-gigabyte build folder is exactly the kind of
+    /// thing a user wants shown back to them.
+    static let noiseDirNames: Set<String> = [
+        "node_modules", ".git", ".svn", ".hg",
+        ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache", ".tox",
+        "Pods", ".nvm", ".cache", ".Trash", ".Trashes"
+    ]
+
+    /// Network-backed provider roots. Enumerating these can stall for minutes or
+    /// silently trigger downloads of evicted files, so the generic home walk skips
+    /// them; the dedicated Cloud category scans them deliberately instead.
+    static func cloudRoots(home: String) -> [URL] {
+        [
+            "\(home)/Library/Mobile Documents",
+            "\(home)/Library/CloudStorage",
+            "\(home)/Dropbox",
+            "\(home)/Google Drive",
+            "\(home)/OneDrive"
+        ].map { URL(fileURLWithPath: $0) }
+    }
+
     /// Count of paths skipped during the current scan session because of permission
     /// errors, plus a capped sample of which paths and why — so the UI can list
     /// exactly what was skipped instead of silently ignoring it.
-    private(set) var skippedCount = 0
-    private(set) var skippedDetails: [SkippedPath] = []
+    private let skipLock = NSLock()
+    private var _skippedCount = 0
+    private var _skippedDetails: [SkippedPath] = []
     private let maxSkippedDetails = 40
 
-    func resetSkipCounter() { skippedCount = 0; skippedDetails = [] }
+    var skippedCount: Int {
+        skipLock.lock(); defer { skipLock.unlock() }
+        return _skippedCount
+    }
+    var skippedDetails: [SkippedPath] {
+        skipLock.lock(); defer { skipLock.unlock() }
+        return _skippedDetails
+    }
+
+    func resetSkipCounter() {
+        skipLock.lock(); defer { skipLock.unlock() }
+        _skippedCount = 0
+        _skippedDetails = []
+    }
 
     private func noteSkip(_ url: URL, _ error: Error) {
-        skippedCount += 1
-        if skippedDetails.count < maxSkippedDetails {
-            skippedDetails.append(SkippedPath(url: url, reason: (error as NSError).localizedDescription))
+        skipLock.lock(); defer { skipLock.unlock() }
+        _skippedCount += 1
+        if _skippedDetails.count < maxSkippedDetails {
+            _skippedDetails.append(SkippedPath(url: url, reason: (error as NSError).localizedDescription))
         }
     }
 
@@ -45,8 +92,9 @@ actor FileScanner {
     }
 
     private func absorb(_ bucket: SkipBucket) {
-        skippedCount += bucket.count
-        for d in bucket.details where skippedDetails.count < maxSkippedDetails { skippedDetails.append(d) }
+        skipLock.lock(); defer { skipLock.unlock() }
+        _skippedCount += bucket.count
+        for d in bucket.details where _skippedDetails.count < maxSkippedDetails { _skippedDetails.append(d) }
     }
 
     // MARK: Item construction (safety gate)
@@ -217,11 +265,15 @@ actor FileScanner {
         in root: URL,
         minSize: Int64 = 100 * 1024 * 1024,
         limit: Int = 100,
-        maxScanned: Int = 250_000
+        maxScanned: Int = 250_000,
+        excludedRoots: [URL] = []
     ) -> [JunkItem] {
         // Hidden files ARE included (real disk usage); only package internals are
         // skipped so an app's own files aren't listed as loose large files.
-        let keys: Set<URLResourceKey> = sizeKeys.union([.contentAccessDateKey, .contentModificationDateKey])
+        let keys: Set<URLResourceKey> = sizeKeys.union([
+            .contentAccessDateKey, .contentModificationDateKey, .isDirectoryKey
+        ])
+        let excluded = Set(excludedRoots.map { $0.standardizedFileURL.path })
         var localSkips = SkipBucket()
         guard let enumerator = fileManager.enumerator(
             at: root,
@@ -238,6 +290,13 @@ actor FileScanner {
             if scanned > maxScanned { break }
             let values = try? url.resourceValues(forKeys: keys)
             if values?.isSymbolicLink == true { enumerator.skipDescendants(); continue }
+            if values?.isDirectory == true,
+               FileScanner.noiseDirNames.contains(url.lastPathComponent)
+                || excluded.contains(url.standardizedFileURL.path) {
+                enumerator.skipDescendants()          // never descend into noise
+                scanned -= 1                          // pruning shouldn't cost budget
+                continue
+            }
             if values?.isRegularFile == true {
                 let bytes = Int64(values?.totalFileAllocatedSize ?? 0)
                 if bytes >= minSize {
@@ -257,7 +316,24 @@ actor FileScanner {
 
     func scanLargeOldFiles(minSize: Int64 = 100 * 1024 * 1024, limit: Int = 120) -> [JunkItem] {
         let root = fileManager.homeDirectoryForCurrentUser
-        var items = findLargeFiles(in: root, minSize: minSize, limit: limit)
+        let home = root.path
+
+        // Subtrees that a *dedicated* category already reports. Excluding them here
+        // is both a speed win and a correctness one: without it the same gigabytes
+        // are counted twice (once as Xcode/Cache/Backup junk, once as a "large old
+        // file"), which inflates the headline reclaimable figure.
+        //
+        // ~/Library as a whole is deliberately NOT excluded — app containers hold
+        // things like VM images that a user genuinely wants surfaced.
+        let excluded = FileScanner.cloudRoots(home: home) + [
+            "\(home)/Library/Caches",
+            "\(home)/Library/Logs",
+            "\(home)/Library/Developer",
+            "\(home)/Library/Application Support/MobileSync"
+        ].map { URL(fileURLWithPath: $0) }
+
+        var items = findLargeFiles(in: root, minSize: minSize, limit: limit,
+                                   excludedRoots: excluded)
 
         // Tag probable duplicates (detect only — never auto-selected).
         let dupes = FileAnalyzer.probableDuplicates(among: items.map(\.url))
@@ -473,9 +549,23 @@ actor FileScanner {
 
     func scanNodeModules(limit: Int = 50) -> [JunkItem] {
         let home = fileManager.homeDirectoryForCurrentUser.path
+        // Prune before descending. Without this the walk drags every cloud-backed
+        // provider folder (iCloud Drive, OneDrive…) over the network — measured at
+        // over five minutes on a real machine — to find directories that can only
+        // ever live in a local project tree.
+        var args = [home, "("]
+        for root in FileScanner.cloudRoots(home: home) {
+            args += ["-path", root.path, "-o"]
+        }
+        args += ["-path", "\(home)/Library",
+                 "-o", "-name", ".git",
+                 "-o", "-name", ".Trash",
+                 ")", "-prune",
+                 "-o", "-type", "d", "-name", "node_modules", "-prune", "-print"]
+
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/find")
-        proc.arguments = [home, "-type", "d", "-name", "node_modules", "-prune"]
+        proc.arguments = args
         let outPipe = Pipe()
         proc.standardOutput = outPipe
         proc.standardError = FileHandle.nullDevice

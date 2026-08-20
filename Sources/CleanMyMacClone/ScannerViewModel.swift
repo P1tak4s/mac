@@ -33,6 +33,11 @@ final class ScannerViewModel: ObservableObject {
 
     private var scanTask: Task<Void, Never>?
 
+    /// How many category scans may be in flight at once. Scanning is ~97% I/O wait,
+    /// so overlapping walks multiply throughput instead of competing for CPU — but an
+    /// unbounded fan-out would queue every category against one disk at the same time.
+    private static let maxConcurrentScans = 6
+
     private func log(_ icon: String, _ title: String, _ detail: String, _ tint: Color) {
         activityLog.insert(ActivityEvent(date: Date(), icon: icon, title: title, detail: detail, tint: tint), at: 0)
         if activityLog.count > 40 { activityLog.removeLast(activityLog.count - 40) }
@@ -53,7 +58,7 @@ final class ScannerViewModel: ObservableObject {
     ]
     /// Categories shown on the Storage / clutter page.
     static let clutterKinds: [JunkCategoryKind] = [
-        .largeOld, .installers, .nodeModules, .iosBackups, .largeFolders
+        .largeOld, .installers, .nodeModules, .iosBackups, .largeFolders, .simulatorRuntimes
     ]
 
     init() {
@@ -121,25 +126,56 @@ final class ScannerViewModel: ObservableObject {
         }
 
         let scanner = FileScanner.shared
-        await scanner.resetSkipCounter()
-        let indices = categories.indices.filter { kinds.contains(categories[$0].kind) }
-        let total = Double(indices.count)
+        scanner.resetSkipCounter()
+        let pending = categories.indices
+            .filter { kinds.contains(categories[$0].kind) }
+            .map { categories[$0].kind }
+        let total = Double(pending.count)
+        var completed = 0.0
 
-        for (n, i) in indices.enumerated() {
-            if Task.isCancelled { break }
-            currentlyScanning = categories[i].kind
+        for i in categories.indices where kinds.contains(categories[i].kind) {
             categories[i].isScanning = true
-            let items = await scan(kind: categories[i].kind, scanner: scanner)
-            categories[i].isScanning = false
-            // Don't commit partial results from a cancelled category.
-            if Task.isCancelled { break }
-            categories[i].items = items
-            categories[i].scanComplete = true
-            scanProgress = Double(n + 1) / total
         }
 
-        lastScanSkipped = await scanner.skippedCount
-        lastScanSkippedDetails = await scanner.skippedDetails
+        // Categories are independent read-only walks, so they run concurrently and
+        // each result is committed as it lands rather than in list order.
+        await withTaskGroup(of: (JunkCategoryKind, [JunkItem]).self) { group in
+            var launched = 0
+            while launched < min(Self.maxConcurrentScans, pending.count) {
+                let kind = pending[launched]
+                group.addTask(priority: .utility) { (kind, Self.runScan(kind: kind, scanner: scanner)) }
+                launched += 1
+            }
+
+            while let (kind, items) = await group.next() {
+                if let i = categories.firstIndex(where: { $0.kind == kind }) {
+                    categories[i].isScanning = false
+                    // Don't commit partial results from a cancelled scan.
+                    if !Task.isCancelled {
+                        categories[i].items = items
+                        categories[i].scanComplete = true
+                    }
+                }
+                completed += 1
+                scanProgress = completed / total
+
+                if Task.isCancelled {
+                    group.cancelAll()
+                } else if launched < pending.count {
+                    let next = pending[launched]
+                    group.addTask(priority: .utility) { (next, Self.runScan(kind: next, scanner: scanner)) }
+                    launched += 1
+                }
+            }
+        }
+
+        // A cancelled scan must not leave categories spinning in the UI.
+        for i in categories.indices where categories[i].isScanning {
+            categories[i].isScanning = false
+        }
+
+        lastScanSkipped = scanner.skippedCount
+        lastScanSkippedDetails = scanner.skippedDetails
         permissionStatus = PermissionsHelper.status()
         hasFullDiskAccess = permissionStatus == .granted
         if !Task.isCancelled {
@@ -151,36 +187,47 @@ final class ScannerViewModel: ObservableObject {
         isScanning = false
     }
 
-    private func scan(kind: JunkCategoryKind, scanner: FileScanner) async -> [JunkItem] {
+    /// Runs one category's scan. `nonisolated` + `static` so it carries no main-actor
+    /// isolation and can execute on a background executor inside the task group.
+    nonisolated private static func runScan(kind: JunkCategoryKind, scanner: FileScanner) -> [JunkItem] {
         let home = FileManager.default.homeDirectoryForCurrentUser
         switch kind {
         case .systemJunk:
-            return await scanner.scanDirectories(["/Library/Caches/*"])
+            return scanner.scanDirectories(["/Library/Caches/*"])
         case .userCache:
-            return await scanner.scanDirectories([
+            return scanner.scanDirectories([
                 "~/Library/Caches/*",
                 "~/Library/Saved Application State/*",
                 "~/Library/HTTPStorages/*",
                 "~/Library/Application Support/CrashReporter/*",
-                "~/Library/Developer/CoreSimulator/Caches/*"
+                "~/Library/Developer/CoreSimulator/Caches/*",
+                // Sandboxed App Store apps redirect their caches here (WhatsApp, etc.)
+                "~/Library/Containers/*/Data/Library/Caches",
+                "~/Library/Group Containers/*/Library/Caches",
+                // Electron/Chromium desktop apps (Slack, Discord, Teams, VS Code…)
+                "~/Library/Application Support/*/Cache",
+                "~/Library/Application Support/*/Caches",
+                "~/Library/Application Support/*/GPUCache",
+                "~/Library/Application Support/*/Code Cache",
+                "~/Library/Application Support/*/Service Worker/CacheStorage"
             ])
         case .browserCache:
-            return await scanner.scanBrowserCaches()
+            return scanner.scanBrowserCaches()
         case .logs:
-            return await scanner.scanDirectories([
+            return scanner.scanDirectories([
                 "~/Library/Logs/*",
                 "/Library/Logs/*",
                 "~/Library/Logs/DiagnosticReports/*"
             ])
         case .tempFiles:
-            return await scanner.scanDirectories(["/private/tmp/*", "/private/var/tmp/*"])
+            return scanner.scanDirectories(["/private/tmp/*", "/private/var/tmp/*"])
         case .downloads:
-            return await scanner.findLargeFiles(in: home.appendingPathComponent("Downloads"),
+            return scanner.findLargeFiles(in: home.appendingPathComponent("Downloads"),
                                                 minSize: 20 * 1024 * 1024, limit: 100)
         case .trash:
-            return await scanner.scanTrash()
+            return scanner.scanTrash()
         case .xcode:
-            return await scanner.scanDirectories([
+            return scanner.scanDirectories([
                 "~/Library/Developer/Xcode/DerivedData/*",
                 "~/Library/Developer/Xcode/Archives/*",
                 "~/Library/Developer/Xcode/iOS DeviceSupport/*",
@@ -190,25 +237,25 @@ final class ScannerViewModel: ObservableObject {
                 "~/Library/Developer/CoreSimulator/Caches/dyld/*"
             ])
         case .largeOld:
-            return await scanner.scanLargeOldFiles()
+            return scanner.scanLargeOldFiles()
         case .installers:
-            return await scanner.scanInstallers()
+            return scanner.scanInstallers()
         case .iosBackups:
-            return await scanner.scanIOSBackups()
+            return scanner.scanIOSBackups()
         case .launchAgents:
-            return await scanner.scanLaunchAgents()
+            return scanner.scanLaunchAgents()
         case .loginItems:
-            return await scanner.scanLoginItems()
+            return scanner.scanLoginItems()
         case .installedApps:
-            return await scanner.scanInstalledApps()
+            return scanner.scanInstalledApps()
         case .unusedApps:
-            return await scanner.scanInstalledApps(unusedAfterDays: 90)
+            return scanner.scanInstalledApps(unusedAfterDays: 90)
         case .largeFolders:
-            return await scanner.scanLargeFolders()
+            return scanner.scanLargeFolders()
         case .cloudFiles:
-            return await scanner.scanCloudFiles()
+            return scanner.scanCloudFiles()
         case .developerJunk:
-            return await scanner.scanDirectories([
+            return scanner.scanDirectories([
                 "~/.npm/_cacache", "~/.bun/install/cache", "~/Library/Caches/Yarn", "~/.yarn/cache",
                 "~/Library/pnpm/store", "~/.cache/pnpm", "~/Library/Caches/deno", "~/Library/Caches/typescript",
                 "~/Library/Caches/ms-playwright", "~/Library/Caches/puppeteer", "~/.expo", "~/.electron",
@@ -219,10 +266,18 @@ final class ScannerViewModel: ObservableObject {
                 "~/Library/Developer/Xcode/DerivedData/ModuleCache.noindex"
             ])
         case .nodeModules:
-            return await scanner.scanNodeModules()
+            return scanner.scanNodeModules()
         case .simulatorRuntimes:
-            return await scanner.scanSimulatorRuntimes()
+            return scanner.scanSimulatorRuntimes()
         }
+    }
+
+    /// Main-actor callers must not run a scan inline: `runScan` is synchronous, so
+    /// calling it from the main actor would block the UI for the whole walk.
+    nonisolated private static func scanOffMain(_ kind: JunkCategoryKind) async -> [JunkItem] {
+        await Task.detached(priority: .utility) {
+            runScan(kind: kind, scanner: FileScanner.shared)
+        }.value
     }
 
     // MARK: Cleaning
@@ -242,7 +297,7 @@ final class ScannerViewModel: ObservableObject {
             result = await Cleaner.shared.trash(items)
         }
         categories[idx].isScanning = true
-        let fresh = await scan(kind: kind, scanner: FileScanner.shared)
+        let fresh = await Self.scanOffMain(kind)
         categories[idx].items = fresh
         categories[idx].isScanning = false
         return result
@@ -278,7 +333,7 @@ final class ScannerViewModel: ObservableObject {
         else if kind.permanentDelete { result = await Cleaner.shared.emptyContents(of: [item]) }
         else { result = await Cleaner.shared.trash([item]) }
         if let idx = categories.firstIndex(where: { $0.kind == kind }) {
-            let fresh = await scan(kind: kind, scanner: FileScanner.shared)
+            let fresh = await Self.scanOffMain(kind)
             categories[idx].items = fresh
         }
         let after = DiskInfo.current()

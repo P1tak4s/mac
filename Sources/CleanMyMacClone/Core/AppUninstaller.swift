@@ -105,7 +105,7 @@ actor AppUninstaller {
         var seen = Set<String>()
 
         // The bundle itself (now sized correctly — directorySize recurses into the package).
-        let appSize = await FileScanner.shared.directorySize(at: appURL)
+        let appSize = FileScanner.shared.directorySize(at: appURL)
         leftovers.append(AppLeftover(url: appURL, size: appSize, group: .app))
         seen.insert(appURL.standardizedFileURL.path)
 
@@ -117,7 +117,7 @@ actor AppUninstaller {
                 let key = url.standardizedFileURL.path
                 guard !seen.contains(key), !SafetyRules.isNeverDelete(url) else { continue }
                 seen.insert(key)
-                let size = await FileScanner.shared.directorySize(at: url)
+                let size = FileScanner.shared.directorySize(at: url)
                 leftovers.append(AppLeftover(url: url, size: max(size, 1), group: group))
             }
         }

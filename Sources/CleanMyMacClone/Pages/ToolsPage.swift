@@ -49,7 +49,9 @@ struct ToolsPage: View {
         Task {
             let trash = URL(fileURLWithPath: "\(FileManager.default.homeDirectoryForCurrentUser.path)/.Trash")
             trashCount = (try? FileManager.default.contentsOfDirectory(atPath: trash.path))?.count ?? 0
-            trashSize = await FileScanner.shared.directorySize(at: trash)
+            trashSize = await Task.detached(priority: .userInitiated) {
+                FileScanner.shared.directorySize(at: trash)
+            }.value
             showEmptyTrashConfirm = true
         }
     }

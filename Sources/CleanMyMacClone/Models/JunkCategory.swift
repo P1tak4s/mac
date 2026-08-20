@@ -53,7 +53,7 @@ enum JunkCategoryKind: String, CaseIterable, Identifiable, Hashable {
     var subtitle: String {
         switch self {
         case .systemJunk:    return "Shared system caches in /Library"
-        case .userCache:     return "Per-app caches in your user Library (rebuilt on demand)"
+        case .userCache:     return "Per-app caches — Library, sandboxed & Electron apps (rebuilt on demand)"
         case .browserCache:  return "Web caches only — never cookies, logins, history or bookmarks"
         case .logs:          return "System and application log files"
         case .tempFiles:     return "Temporary files in /private/tmp"
